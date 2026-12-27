@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#4F1B87">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="맨홀조사">
+<title>PipeOne Manhole — 맨홀조사</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ===== Header ===== -->
+<header id="topbar">
+  <div class="brand">
+    <img src="icons/icon-192.png" alt="PipeOne">
+    <div class="brandText">
+      <div class="t1">PipeOne <span>Manhole</span></div>
+      <div class="t2">맨홀조사 · DXF 현장기록</div>
+    </div>
+  </div>
+  <button id="progressBadge" class="badge" title="조사 진행률">
+    <span class="badgeLabel">완료</span> <b id="pbDone">0</b><span class="slash">/</span><span id="pbTotal">0</span>
+  </button>
+  <button id="btnOpenDxf" class="iconbtn" title="도면(DXF) 열기" aria-label="도면 열기">
+    <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/><path d="M3 10h18"/></svg>
+  </button>
+  <button id="btnSettings" class="iconbtn" title="설정" aria-label="설정">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M4.5 7.5l2.1 1.2M17.4 15.3l2.1 1.2M4.5 16.5l2.1-1.2M17.4 8.7l2.1-1.2M2.8 12h2.4M18.8 12h2.4"/></svg>
+  </button>
+</header>
+
+<!-- ===== Map area ===== -->
+<main id="stage">
+  <canvas id="map"></canvas>
+
+  <!-- Empty state -->
+  <div id="emptyState">
+    <div class="emptyCard">
+      <div class="emptyLogo"><img src="icons/icon-192.png" alt=""></div>
+      <h1>맨홀조사 도면 열기</h1>
+      <p>현장용 <b>DXF</b> 도면을 불러오면<br>기존 맨홀·조사기록이 바로 표시됩니다.</p>
+      <button id="btnEmptyOpen" class="btnPrimary big">DXF 도면 파일 선택</button>
+      <ul class="emptyTips">
+        <li>DXF 파일은 처음 한 번만 고르면 돼요</li>
+        <li>인터넷 없이 오프라인으로 동작합니다</li>
+        <li>조사 내용과 사진은 이 기기에 자동 저장됩니다</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Loading -->
+  <div id="loadingOverlay" class="hidden">
+    <div class="loaderCard">
+      <div class="spinner"></div>
+      <div id="loadingText">도면 분석 중…</div>
+      <div id="loadingSub"></div>
+    </div>
+  </div>
+
+  <!-- Mode banner (add / move) -->
+  <div id="modeBanner" class="hidden">
+    <span id="modeBannerText"></span>
+    <button id="btnModeCancel" class="miniBtn">취소</button>
+  </div>
+
+  <!-- GPS chip -->
+  <div id="gpsChip" class="hidden">
+    <div id="gpsLine"><span class="dot"></span><span id="gpsText">GPS 대기 중…</span></div>
+    <div id="gpsHint">주철 뚜껑·차량 옆에선 나침반 간섭으로 방향이 틀어질 수 있어요 (8자 보정)</div>
+  </div>
+
+  <!-- North indicator -->
+  <div id="northBadge" class="hidden" title="북쪽">
+    <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" class="nbCircle"/><path d="M24 6 L29 26 L24 22 L19 26 Z" class="nbArrow"/><text x="24" y="41" text-anchor="middle" class="nbText">N</text></svg>
+  </div>
+
+  <!-- Right floating tools -->
+  <div id="rightTools">
+    <button id="btnLayers" class="toolbtn" title="레이어" aria-label="레이어">
+      <svg viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.5-5L12 3z"/><path d="M2.5 12.5 12 17.5l9.5-5"/><path d="M2.5 16.5 12 21.5l9.5-5"/></svg>
+      <span>레이어</span>
+    </button>
+    <button id="btnGps" class="toolbtn" title="내 위치(GPS)" aria-label="GPS">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><circle cx="12" cy="12" r="8"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg>
+      <span>GPS</span>
+    </button>
+    <button id="btnRotate" class="toolbtn" title="도면 회전" aria-label="회전">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 12 4 8.5 8.5"/><path d="M12 4v10"/></svg>
+      <span id="rotateLabel">북쪽 위</span>
+    </button>
+    <button id="btnZoomIn" class="toolbtn sq" title="확대" aria-label="확대">+</button>
+    <button id="btnZoomOut" class="toolbtn sq" title="축소" aria-label="축소">−</button>
+    <button id="btnFit" class="toolbtn sq" title="전체 보기" aria-label="전체 보기">
+      <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+  </div>
+
+  <!-- Bottom bar -->
+  <div id="bottombar">
+    <button id="btnAdd" class="barbtn" disabled>
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/></svg>
+      <span>맨홀 추가</span>
+    </button>
+    <button id="btnExportDxf" class="barbtn" disabled>
+      <svg viewBox="0 0 24 24"><path d="M12 3v12M7.5 10.5 12 15l4.5-4.5"/><path d="M4 17v2.5h16V17"/></svg>
+      <span>DXF 저장</span>
+    </button>
+    <button id="btnExportCsv" class="barbtn" disabled>
+      <svg viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M4 9h16M4 14h16M10 9v11.5"/></svg>
+      <span>CSV 저장</span>
+    </button>
+    <button id="btnPhotos" class="barbtn" disabled>
+      <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2.5"/><circle cx="12" cy="13" r="3.6"/><path d="M8 6l1.5-2h5L16 6"/></svg>
+      <span>사진</span>
+    </button>
+  </div>
+</main>
+
+<input type="file" id="fileDxf" accept=".dxf,application/dxf,text/plain" hidden>
+
+<!-- ===== Layer sheet ===== -->
+<div id="layerSheet" class="overlay hidden">
+  <div class="sheet">
+    <div class="sheetHandle"></div>
+    <div class="sheetHead">
+      <div class="sheetTitle">레이어</div>
+      <button class="closeBtn" data-close="layerSheet">✕</button>
+    </div>
+    <div class="layerPresets">
+      <div class="presetRow" id="presetRow"></div>
+    </div>
+    <div class="layerSearchRow">
+      <input id="layerSearch" type="search" placeholder="레이어 이름 검색" autocomplete="off">
+      <button id="btnAllOn" class="miniBtn">전체 ON</button>
+      <button id="btnAllOff" class="miniBtn">전체 OFF</button>
+    </div>
+    <div class="toggleRow">
+      <label class="switchLabel"><input type="checkbox" id="chkStatusOverlay" checked><span>맨홀 상태 색상 표시</span></label>
+      <span class="layerCount" id="layerCountText"></span>
+    </div>
+    <div id="layerList" class="layerList"></div>
+  </div>
+</div>
+
+<!-- ===== Manhole input sheet ===== -->
+<div id="manholeSheet" class="overlay hidden">
+  <div class="sheet tall">
+    <div class="sheetHandle"></div>
+    <div class="sheetHead">
+      <div>
+        <div class="sheetTitle">맨홀 <b id="mhNo">-</b></div>
+        <div class="mhSub" id="mhSub">-</div>
+      </div>
+      <span id="mhStatusChip" class="statusChip">-</span>
+      <button class="closeBtn" id="mhClose">✕</button>
+    </div>
+    <div class="sheetBody" id="mhBody">
+
+      <div id="mhDummyWarn" class="warnBanner red hidden">
+        <div>더미 번호(2147483647)로 표시된 맨홀입니다. 맨홀번호를 확인해 주세요.</div>
+        <input id="mhNoInput" type="text" inputmode="numeric" placeholder="맨홀번호 입력" autocomplete="off">
+      </div>
+
+      <details id="gisBox" class="gisBox hidden">
+        <summary>기존 GIS·맨홀제원 기록 보기 <span id="gisChangeBadge" class="chgBadge hidden"></span></summary>
+        <div class="gisRaw" id="gisRaw"></div>
+      </details>
+
+      <div class="quickRow">
+        <button class="qaBtn" id="qaCopy">
+          <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+          직전 값 복사
+        </button>
+        <button class="qaBtn" id="qaMove">
+          <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><path d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>
+          위치변경
+        </button>
+        <button class="qaBtn" id="qaUnconf">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.2"/></svg>
+          확인불가
+        </button>
+        <button class="qaBtn" id="qaBlock">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/></svg>
+          개폐불가
+        </button>
+      </div>
+
+      <!-- blocked / unconfirmed panel -->
+      <div id="blockPanel" class="blockPanel hidden">
+        <div class="blockTitle" id="blockTitle">개폐불가 사유</div>
+        <div class="chipGrid" id="blockReasonChips"></div>
+        <div id="blockCustomWrap" class="hidden"><input id="blockCustom" type="text" placeholder="기타 사유 입력 (예: 포장)" autocomplete="off"></div>
+        <div class="blockFoot">
+          <span class="mutedSmall" id="blockNote"></span>
+          <button class="linkBtn" id="btnBackDone">조사완료로 되돌리기</button>
+        </div>
+        <div id="chg-mode" class="chg"></div>
+      </div>
+
+      <div id="mhFields">
+
+        <!-- 재질 -->
+        <section class="card">
+          <div class="cardTitle">재질</div>
+          <div class="chipRow" id="matChips"></div>
+          <div id="matCustomWrap" class="hidden"><input id="matCustom" type="text" placeholder="재질 직접입력" autocomplete="off"></div>
+          <div id="chg-material" class="chg"></div>
+        </section>
+
+        <!-- 뚜껑사이즈 -->
+        <section class="card">
+          <div class="cardTitle">뚜껑사이즈</div>
+          <div class="chipRow" id="lidChips"></div>
+          <div id="lidCustomWrap" class="hidden"><input id="lidCustom" type="text" placeholder="예: 0.66x0.53 · 0.8x0.8 · 1.0x1.0" autocomplete="off"></div>
+          <div id="chg-lid" class="chg"></div>
+        </section>
+
+        <!-- 내부크기 -->
+        <section class="card">
+          <div class="cardTitle row">
+            <span>내부크기</span>
+            <button class="guideBtn" id="btnSizeGuide">사이즈 참고표</button>
+          </div>
+          <div class="segRow" id="innerTypeSeg">
+            <button data-type="원형">원형</button>
+            <button data-type="사각">사각</button>
+            <button data-type="기타">기타/비규격</button>
+          </div>
+          <div class="chipGrid" id="innerChips"></div>
+          <div id="specialDWrap" class="hidden">
+            <label class="inlineLabel">D (mm) <input id="specialD" type="text" inputmode="numeric" placeholder="예: 1800"></label>
+            <div class="hintSmall">특5호 = D × 1,200mm (D: 관 내경·인버트 폭 고려 치수)</div>
+          </div>
+          <div id="otherWrap" class="hidden">
+            <div class="dimRow">
+              <input id="actualW" type="text" inputmode="numeric" placeholder="가로(mm)">
+              <span>×</span>
+              <input id="actualH" type="text" inputmode="numeric" placeholder="세로(mm)">
+            </div>
+            <input id="otherLabel" type="text" placeholder="명칭 (선택) 예: 구거용" autocomplete="off">
+          </div>
+          <div class="noteRow">
+            <label class="inlineLabel">실측 치수 메모 <input id="mhNote" type="text" placeholder="예: 1000×1000" autocomplete="off"></label>
+          </div>
+          <div id="chg-inner" class="chg"></div>
+        </section>
+
+        <!-- 유무 -->
+        <section class="card">
+          <div class="ynRow"><span class="ynLabel">사다리 유무</span><div class="ynBtns" data-key="ladder"><button data-val="유">유</button><button data-val="무">무</button></div></div>
+          <div class="ynRow"><span class="ynLabel">인버트 유무</span><div class="ynBtns" data-key="invert"><button data-val="유">유</button><button data-val="무">무</button></div></div>
+          <div class="ynRow"><span class="ynLabel">추락방지 유무</span><div class="ynBtns" data-key="fall"><button data-val="유">유</button><button data-val="무">무</button></div></div>
+          <div id="chg-yn" class="chg"></div>
+        </section>
+
+        <!-- 깊이 -->
+        <section class="card">
+          <div class="cardTitle">깊이값 <span class="mutedSmall">(m · 빈칸은 -)</span></div>
+          <div class="depthGrid">
+            <label>유입1 <input id="dIn1" type="text" inputmode="decimal" placeholder="-"></label>
+            <label class="outLabel">유출 <input id="dOut" type="text" inputmode="decimal" placeholder="-"></label>
+            <label>유입2 <input id="dIn2" type="text" inputmode="decimal" placeholder="-"></label>
+            <label>유입3 <input id="dIn3" type="text" inputmode="decimal" placeholder="-"></label>
+          </div>
+          <div id="depthWarn" class="warnBanner yellow hidden"></div>
+          <div id="chg-depth" class="chg"></div>
+        </section>
+
+        <!-- 이상항목 -->
+        <section class="card">
+          <div class="cardTitle">이상항목 <span class="mutedSmall">(여러 개 선택 가능)</span></div>
+          <div class="chipGrid" id="abChips"></div>
+          <div id="waterWrap" class="hidden">
+            <label class="inlineLabel">수위 <input id="waterVal" type="text" inputmode="numeric" placeholder="숫자 (예: 25)"></label>
+          </div>
+          <div class="customAbRow">
+            <input id="customAbInput" type="text" placeholder="직접입력 후 추가" autocomplete="off">
+            <button id="btnAddCustomAb" class="miniBtn">추가</button>
+          </div>
+          <div id="chg-ab" class="chg"></div>
+        </section>
+
+        <!-- 사진 -->
+        <section class="card">
+          <div class="cardTitle">사진 <span class="mutedSmall">(파일명 자동: 맨홀번호-A/B.jpg)</span></div>
+          <div class="photoNoRow">사진번호 <b id="photoNoDisp">-</b></div>
+          <div class="photoBtns">
+            <div class="photoSlot">
+              <button class="photoBtn" id="btnPhotoA">
+                <img id="photoThumbA" class="hidden" alt="">
+                <span id="photoLabelA">📷 A 촬영</span>
+              </button>
+              <div class="photoFile" id="photoFileA">-</div>
+              <button class="linkBtn hidden" id="btnSavePhotoA">저장</button>
+            </div>
+            <div class="photoSlot">
+              <button class="photoBtn" id="btnPhotoB">
+                <img id="photoThumbB" class="hidden" alt="">
+                <span id="photoLabelB">📷 B 촬영</span>
+              </button>
+              <div class="photoFile" id="photoFileB">-</div>
+              <button class="linkBtn hidden" id="btnSavePhotoB">저장</button>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Preview (always visible, also in blocked / unconfirmed mode) -->
+      <section class="card previewCard">
+        <div class="cardTitle">도면 기록 미리보기 <span class="mutedSmall" id="pvLayerName">_HT_맨홀조사</span></div>
+        <div class="previewText" id="pvText">-</div>
+        <div class="previewMeta" id="pvMeta"></div>
+      </section>
+    </div>
+
+    <div class="sheetFoot">
+      <button class="btnGhost" id="mhCancel">닫기</button>
+      <button class="btnPrimary" id="mhSave">저장</button>
+    </div>
+  </div>
+</div>
+<input type="file" id="photoInputA" accept="image/*" capture="environment" hidden>
+<input type="file" id="photoInputB" accept="image/*" capture="environment" hidden>
+
+<!-- ===== Size guide modal ===== -->
+<div id="sizeGuideModal" class="overlay center hidden">
+  <div class="modalCard sizeGuide">
+    <div class="modalHead">
+      <div class="sheetTitle">사이즈 참고표</div>
+      <span class="modalBadge">KDS 61 40 00 : 2025</span>
+      <button class="closeBtn" data-close="sizeGuideModal">✕</button>
+    </div>
+    <div class="modalBody">
+      <div class="sgSection">
+        <div class="sgTitle">표 1.7.1 · 원형 맨홀 (표준맨홀)</div>
+        <table class="sgTable">
+          <thead><tr><th>구분</th><th>내부 직경</th></tr></thead>
+          <tbody>
+            <tr><td>1호</td><td>Ø900mm</td></tr>
+            <tr><td>2호</td><td>Ø1,200mm</td></tr>
+            <tr><td>3호</td><td>Ø1,500mm</td></tr>
+            <tr><td>4호</td><td>Ø1,800mm</td></tr>
+            <tr><td>5호</td><td>Ø2,100mm</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="sgSection">
+        <div class="sgTitle">표 1.7.2 · 사각 맨홀 (특수맨홀)</div>
+        <table class="sgTable">
+          <thead><tr><th>구분</th><th>내부 가로 × 세로</th></tr></thead>
+          <tbody>
+            <tr><td>특1호</td><td>600 × 900mm</td></tr>
+            <tr><td>특2호</td><td>1,200 × 1,200mm</td></tr>
+            <tr><td>특3호</td><td>1,400 × 1,200mm</td></tr>
+            <tr><td>특4호</td><td>1,800 × 1,200mm</td></tr>
+            <tr><td>특5호</td><td>D × 1,200mm <span class="mutedSmall">(D: 관 내경·인버트 폭 고려 치수)</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="sgRule">
+        <div class="sgRuleTitle">현장 분류 기준</div>
+        <ul>
+          <li>공식 규격상 <b>특1~5호</b>는 단순 크기 순이 아니라 설치 여건·연결관 관경을 고려한 특수맨홀 분류입니다.</li>
+          <li><b>1,000×1,000mm</b>, <b>1,000×1,100mm</b>처럼 표준 치수 사이 값은 공식적으로 <b>비규격(기타)</b>입니다.</li>
+          <li>현장에서 <b>특1/특2호</b>로만 분류해야 할 때는 <b>1,200mm 미만 = 특1호</b>로 보수적 분류하세요. <span class="sgWarn">(단, 900mm 초과 = 특2호로 하면 650×950 같은 치수까지 과대계상될 수 있어 주의)</span></li>
+          <li>비규격 맨홀은 가능하면 <b>실측 치수 메모(예: 1000×1000)</b>를 함께 기록해 발주처 기준 검토 시 근거로 활용하세요.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="modalFoot">
+      <button class="btnPrimary" data-close="sizeGuideModal">확인</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Settings modal ===== -->
+<div id="settingsModal" class="overlay center hidden">
+  <div class="modalCard">
+    <div class="modalHead">
+      <div class="sheetTitle">설정</div>
+      <button class="closeBtn" data-close="settingsModal">✕</button>
+    </div>
+    <div class="modalBody formBody">
+      <div class="setGroup">도면 기록 (DXF 저장)</div>
+      <label class="setRow"><span>기록 레이어 이름</span><input id="setLayerName" type="text" value="_HT_맨홀조사"></label>
+      <label class="setRow"><span>문자 높이 (m)</span><input id="setTextHeight" type="number" step="0.1" min="0.1" value="0.7"></label>
+      <label class="setRow"><span>문자 색상 (ACI)</span><input id="setTextColor" type="number" step="1" min="1" max="255" value="84"></label>
+      <label class="setRow"><span>문자 스타일</span><select id="setTextStyle"><option value="auto">자동 (GHS 우선)</option></select></label>
+      <label class="setRow check"><input id="setDepthText" type="checkbox" checked><span>깊이값 텍스트 함께 생성 (HT_시점깊이값 / HT_종점깊이값)</span></label>
+      <label class="setRow"><span>깊이 문자 높이 (m)</span><input id="setDepthHeight" type="number" step="0.1" min="0.1" value="1.0"></label>
+
+      <div class="setGroup">위치 · 좌표계</div>
+      <label class="setRow"><span>TM 좌표계</span>
+        <select id="setCrs">
+          <option value="EPSG:5186">EPSG:5186 · 중부원점 2010 (기본)</option>
+          <option value="EPSG:5185">EPSG:5185 · 서부원점 2010</option>
+          <option value="EPSG:5187">EPSG:5187 · 동부원점 2010</option>
+          <option value="EPSG:5174">EPSG:5174 · 중부 보정 (Y원점 500km)</option>
+          <option value="EPSG:2097">EPSG:2097 · 구 중부원점 (Bessel)</option>
+        </select>
+      </label>
+      <div class="setNote" id="setCrsNote"></div>
+      <div class="setRow dual"><span>좌표 보정 (m)</span>
+        <div class="dualInputs"><label>X <input id="setOffX" type="number" step="0.1" value="0"></label><label>Y <input id="setOffY" type="number" step="0.1" value="0"></label></div>
+      </div>
+
+      <div class="setGroup">화면</div>
+      <label class="setRow"><span>화면 글자 크기 배율</span><input id="setTextScale" type="range" min="0.5" max="2" step="0.1" value="1"></label>
+      <label class="setRow check"><input id="setStatusOverlay" type="checkbox" checked><span>맨홀 상태 색상 표시</span></label>
+
+      <div class="setGroup">데이터</div>
+      <div class="setNote" id="setStorageNote"></div>
+      <button id="btnResetData" class="btnDanger">이 도면의 조사자료·사진 초기화</button>
+    </div>
+    <div class="modalFoot">
+      <button class="btnGhost" data-close="settingsModal">닫기</button>
+      <button class="btnPrimary" id="setSave">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Stats sheet ===== -->
+<div id="statsSheet" class="overlay hidden">
+  <div class="sheet">
+    <div class="sheetHandle"></div>
+    <div class="sheetHead">
+      <div class="sheetTitle">조사 현황</div>
+      <button class="closeBtn" data-close="statsSheet">✕</button>
+    </div>
+    <div class="sheetBody" id="statsBody"></div>
+  </div>
+</div>
+
+<!-- ===== Photos sheet ===== -->
+<div id="photosSheet" class="overlay hidden">
+  <div class="sheet">
+    <div class="sheetHandle"></div>
+    <div class="sheetHead">
+      <div class="sheetTitle">저장된 사진 <span class="mutedSmall" id="photoCountDisp"></span></div>
+      <button class="closeBtn" data-close="photosSheet">✕</button>
+    </div>
+    <div class="photoZipRow">
+      <button id="btnZipPhotos" class="btnPrimary">전체 ZIP 다운로드</button>
+    </div>
+    <div class="sheetBody" id="photoList"></div>
+  </div>
+</div>
+
+<!-- ===== Confirm dialog ===== -->
+<div id="confirmDialog" class="overlay center hidden">
+  <div class="modalCard small">
+    <div class="modalHead"><div class="sheetTitle" id="confirmTitle">확인</div></div>
+    <div class="modalBody confirmMsg" id="confirmMsg"></div>
+    <div class="modalFoot">
+      <button class="btnGhost" id="confirmNo">취소</button>
+      <button class="btnPrimary" id="confirmYes">확인</button>
+    </div>
+  </div>
+</div>
+
+<div id="toastWrap"></div>
+
+<script src="geo.js"></script>
+<script src="zip.js"></script>
+<script src="dxf-io.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
