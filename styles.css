@@ -214,9 +214,10 @@ body.loaded #map { top: calc(var(--topbar-h) + var(--safe-top)); height: calc(10
   animation: slideUp .2s ease-out;
   padding-bottom: var(--safe-bottom);
 }
-.sheet.tall { height: 92dvh; max-height: 92dvh; }
+.sheet.tall { height: 44dvh; max-height: 44dvh; transition: height .22s cubic-bezier(.2,.8,.2,1), max-height .22s cubic-bezier(.2,.8,.2,1); }
+.sheet.tall.full { height: 92dvh; max-height: 92dvh; }
 @keyframes slideUp { from { transform: translateY(40px); opacity: .4; } to { transform: none; opacity: 1; } }
-.sheetHandle { width: 42px; height: 5px; border-radius: 3px; background: #D8D1E4; margin: 8px auto 2px; flex: none; }
+.sheetHandle { width: 42px; height: 5px; border-radius: 3px; background: #D8D1E4; margin: 8px auto 2px; flex: none; cursor: pointer; }
 .sheetHead {
   display: flex; align-items: center; gap: 8px; padding: 6px 12px 10px 16px; flex: none;
   border-bottom: 1px solid var(--line);
@@ -409,7 +410,7 @@ input.changed { border-color: #EF4444 !important; background: #FEF2F2 !important
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 14px; font-weight: 800; overflow: hidden; padding: 0;
 }
 .photoBtn.has { border-style: solid; border-color: var(--purple); background: #000; padding: 0; }
-.photoBtn img { width: 100%; height: 100%; object-fit: cover; }
+.photoBtn img { width: 100%; height: 100%; object-fit: contain; }
 .photoFile { font-size: 11px; color: var(--muted); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photoSlot .linkBtn { align-self: center; }
 
@@ -503,7 +504,12 @@ input.changed { border-color: #EF4444 !important; background: #FEF2F2 !important
 .modalBody input[type=text] { width: 100%; height: 46px; border-radius: 10px; border: 1.5px solid var(--line); padding: 0 10px; font-size: 16px; }
 #newPipeModal .chipRow .chip { min-height: 42px; font-size: 13px; flex: 1 1 auto; min-width: 64px; }
 #delMhReasonChips .chip { min-height: 46px; flex: 1 1 auto; }
-/* v2: sheet peek (지도와 관로를 함께 보기) */
-.sheet.tall.peek { height: 46dvh; max-height: 46dvh; }
-.sheetHandle { cursor: pointer; }
-#manholeSheet.peek { background: rgba(20,14,32,.16); }
+/* v2.2: 맨홀 시트 기본 반 높이(44dvh) ↔ 전체(92dvh) + 손잡이 탭/스와이프 */
+.sheetHandle.sheet-grab {
+  width: 100%; height: 26px; margin: 0; border-radius: 0; background: transparent;
+  display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none;
+}
+.sheetHandle.sheet-grab i { display: block; width: 46px; height: 5px; border-radius: 3px; background: #D8D1E4; transition: background .15s; }
+.sheetHandle.sheet-grab:active i { background: #A995C4; }
+#manholeSheet { background: rgba(20,14,32,.14); }
+#manholeSheet.full { background: rgba(20,14,32,.38); }

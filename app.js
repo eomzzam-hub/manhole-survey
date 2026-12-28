@@ -204,7 +204,8 @@
       layerName: '_HT_맨홀조사', textHeight: 0.7, textColor: 84, textStyle: 'auto', depthText: true, depthHeight: 1.0,
       crs: 'EPSG:5186', offX: 0, offY: 0, textScale: 1.0, statusOverlay: true,
       pipeLayer: '', pipeNoLayer: '', pipeSpecLayer: '', arrowLayers: '', arrowBlocks: '',
-      snapTol: 1.0, splitSnap: 2.0, histLayer: '_HT_변경이력', delLayer: '_HT_삭제표시'
+      snapTol: 1.0, splitSnap: 2.0, histLayer: '_HT_변경이력', delLayer: '_HT_삭제표시',
+      autoDownload: true
     };
   }
   var state = {
@@ -1347,8 +1348,10 @@
       if (m && state.sheet && state.sheet.id === m.id) {
         state.sheet.form.x = w2[0]; state.sheet.form.y = w2[1];
         setMode('idle');
+        setSheetFull(false, { recenter: false });
         $('manholeSheet').classList.remove('hidden');
         refreshSheet();
+        centerManholeInBand(m.id, true);
         guardGhostClick(500);
         toast('위치 변경됨 — 저장을 눌러 적용하세요');
       } else { setMode('idle'); }
@@ -1520,6 +1523,110 @@
     });
   }
 
+  /* ============ v2.2: 반 높이 시트 + 맨홀 자동 이동 ============ */
+  var SHEET_HALF_RATIO = 0.44; // styles.css .sheet.tall height: 44dvh
+  var SHEET_FULL_RATIO = 0.92;
+  var panAnim = null;
+  function sheetEl() { return $('manholeSheet').querySelector('.sheet'); }
+  function isSheetFull() { var sh = sheetEl(); return !!(sh && sh.classList.contains('full')); }
+  function visibleMapBandCenter() {
+    var H = window.innerHeight || 844;
+    var sheetTopVp = H - H * (isSheetFull() ? SHEET_FULL_RATIO : SHEET_HALF_RATIO);
+    var rect = canvas.getBoundingClientRect();
+    var pad = 10;
+    var bandTop = pad;
+    var bandBottom = sheetTopVp - rect.top - pad;
+    if (bandBottom < bandTop + 40) bandBottom = bandTop + 40;
+    return { x: (R.W || 390) / 2, y: (bandTop + bandBottom) / 2, top: bandTop, bottom: bandBottom };
+  }
+  function cancelPanAnim() { if (panAnim) { cancelAnimationFrame(panAnim); panAnim = null; } }
+  function centerManholeInBand(id, animate) {
+    if (!state.model) return;
+    var m = id ? findManhole(id) : null;
+    if (!m) return;
+    var pos = getPos(m);
+    if (state.sheet && state.sheet.id === id && state.sheet.form && state.sheet.form.x != null && state.sheet.form.y != null) {
+      pos = { x: state.sheet.form.x, y: state.sheet.form.y };
+    }
+    var band = visibleMapBandCenter();
+    var fromScale = view.scale;
+    // 너무 축소돼 있으면(< 2 px/m) 연결 관로가 보이도록 살짝만 확대, 그 외엔 현재 배율 유지
+    var toScale = fromScale < 2 ? 2 : fromScale;
+    var c = Math.cos(view.rot), s = Math.sin(view.rot);
+    var rx = (band.x - R.W / 2) / toScale, ry = (band.y - R.H / 2) / toScale;
+    var dx = rx * c + ry * s, dy = rx * s - ry * c;
+    var tcx = (pos.x - R.ox) - dx, tcy = (pos.y - R.oy) - dy;
+    cancelPanAnim();
+    if (!animate) {
+      view.cx = tcx; view.cy = tcy; view.scale = toScale;
+      dirty = true; scheduleDraw(); return;
+    }
+    var fcx = view.cx, fcy = view.cy, t0 = performance.now(), dur = 300;
+    function step(now) {
+      var k = Math.min(1, Math.max(0, (now - t0) / dur));
+      var e = 1 - Math.pow(1 - k, 3);
+      view.cx = fcx + (tcx - fcx) * e;
+      view.cy = fcy + (tcy - fcy) * e;
+      view.scale = fromScale + (toScale - fromScale) * e;
+      dirty = true; draw();
+      if (k < 1) panAnim = requestAnimationFrame(step);
+      else { panAnim = null; scheduleDraw(); saveSessionSoon(); }
+    }
+    panAnim = requestAnimationFrame(step);
+  }
+  function setSheetFull(full, opts) {
+    opts = opts || {};
+    var sh = sheetEl(); if (!sh) return;
+    var ov = $('manholeSheet');
+    sh.classList.toggle('full', !!full);
+    if (ov) ov.classList.toggle('full', !!full);
+    if (!full && opts.recenter !== false) {
+      var id = opts.id || (state.sheet && state.sheet.id);
+      setTimeout(function () { if (state.sheet && state.sheet.id === id) centerManholeInBand(id, true); }, 30);
+    }
+  }
+  function ensureSheetHalf() {
+    if (!state.sheet) return;
+    if (isSheetFull()) setSheetFull(false, { recenter: true });
+  }
+  function hideManholeSheet() {
+    cancelPanAnim();
+    var sh = sheetEl(); if (sh) sh.classList.remove('full');
+    var ov = $('manholeSheet');
+    if (ov) { ov.classList.remove('full'); ov.classList.add('hidden'); }
+  }
+  function bindSheetGrab() {
+    var grab = $('manholeSheet').querySelector('.sheet-grab');
+    if (!grab) return;
+    var g = null;
+    grab.addEventListener('pointerdown', function (e) {
+      if (!state.sheet) return;
+      g = { id: e.pointerId, y: e.clientY, t: performance.now(), moved: false };
+      try { grab.setPointerCapture(e.pointerId); } catch (err) {}
+      e.preventDefault();
+    });
+    grab.addEventListener('pointermove', function (e) {
+      if (!g || e.pointerId !== g.id) return;
+      if (!g.moved && Math.abs(e.clientY - g.y) > 10) g.moved = true;
+    });
+    function grabEnd(e, cancelled) {
+      if (!g || e.pointerId !== g.id) return;
+      var dy = e.clientY - g.y, dt = Math.max(1, performance.now() - g.t), gg = g; g = null;
+      if (cancelled) return;
+      if (gg.moved) {
+        var v = Math.abs(dy) / dt;
+        if (dy < -24 || (dy < 0 && v > 0.3)) { if (!isSheetFull()) setSheetFull(true); }
+        else if (dy > 24 || (dy > 0 && v > 0.3)) { if (isSheetFull()) setSheetFull(false, { recenter: true }); }
+      } else if (dt < 700) {
+        var toFull = !isSheetFull();
+        setSheetFull(toFull, { recenter: !toFull });
+      }
+    }
+    grab.addEventListener('pointerup', function (e) { grabEnd(e, false); });
+    grab.addEventListener('pointercancel', function (e) { grabEnd(e, true); });
+    grab.addEventListener('click', function (e) { e.preventDefault(); });
+  }
+
   /* ============ Manhole sheet ============ */
   function openManholeSheet(id, isNew) {
     var m = findManhole(id); if (!m) return;
@@ -1532,11 +1639,16 @@
     form._hydrated = false;
     hydrateFormDepths(m, form);
     state.sheet = { id: id, form: form, dirty: false, openEditor: null, delRow: null, delReason: '폐관', customType: null, customDia: null };
-    $('manholeSheet').querySelector('.sheet').classList.remove('peek');
-    $('manholeSheet').classList.remove('peek', 'hidden');
+    cancelPanAnim();
+    var sh0 = sheetEl(); if (sh0) sh0.classList.remove('full');
+    var ov0 = $('manholeSheet');
+    ov0.classList.remove('full', 'peek', 'hidden');
+    var body0 = $('mhBody'); if (body0) body0.scrollTop = 0;
     renderSheetStatic();
     refreshSheet();
     scheduleDraw();
+    // v2.2: 시트는 반 높이(44dvh)로 열리고, 탭한 맨홀이 위쪽 가시 지도 영역 중앙에 오도록 자동 이동
+    centerManholeInBand(id, true);
   }
   function renderSheetStatic() {
     var m = findManhole(state.sheet.id);
@@ -1785,8 +1897,7 @@
     $('btnNewPipe').addEventListener('click', startNewPipeMode);
     $('btnDeleteManhole').addEventListener('click', openDeleteManholeModal);
     $('btnConfirmDeleteManhole').addEventListener('click', confirmDeleteManhole);
-    var sheetHandle = $('manholeSheet').querySelector('.sheetHandle');
-    if (sheetHandle) sheetHandle.addEventListener('click', function () { var pk = $('manholeSheet').querySelector('.sheet').classList.toggle('peek'); $('manholeSheet').classList.toggle('peek', pk); scheduleDraw(); });
+    bindSheetGrab();
     $('blockCustom').addEventListener('input', function () {
       var f = form(); var v = this.value.trim();
       var presets = f.mode === 'unconfirmed' ? UNCONF_REASONS : BLOCK_REASONS;
@@ -1869,7 +1980,14 @@
         state.photos[key] = { id: state.sheet.id, slot: slot, blob: blob, manholeNo: no, ts: Date.now() };
         await IDB.put('photos', { id: state.sheet.id, slot: slot, blob: blob, manholeNo: no, ts: Date.now() }, key);
         refreshSheet();
-        toast('사진 ' + slot + ' 저장됨: ' + sanitizeFileName(no || '맨홀') + '-' + slot + '.jpg', 'good');
+        var fname = sanitizeFileName(no || '맨홀') + '-' + slot + '.jpg';
+        // v2.2: 촬영 직후 자동 다운로드 (설정에서 끌 수 있음, 기본 ON)
+        if (state.settings.autoDownload !== false) {
+          download(blob, fname);
+          toast('사진 저장·다운로드: ' + fname, 'good', 2800);
+        } else {
+          toast('사진 ' + slot + ' 저장됨: ' + fname, 'good');
+        }
       });
       $('btnSavePhoto' + slot).addEventListener('click', function () {
         if (!state.sheet) return;
@@ -1887,11 +2005,11 @@
   function tryCloseSheet() {
     if (state.sheet && state.sheet.dirty) {
       showConfirm('저장하지 않고 닫을까요?', '변경한 내용이 저장되지 않습니다.', function () {
-        $('manholeSheet').classList.add('hidden');
+        hideManholeSheet();
         state.sheet = null; state.activeId = null; state.focusPipeId = null; scheduleDraw();
       }, '저장 안 함', null, '계속 편집');
     } else {
-      $('manholeSheet').classList.add('hidden');
+      hideManholeSheet();
       state.sheet = null; state.activeId = null; state.focusPipeId = null; scheduleDraw();
     }
   }
@@ -1918,20 +2036,44 @@
       };
     }
     state.sheet = null; state.activeId = null; state.focusPipeId = null;
-    $('manholeSheet').classList.add('hidden');
+    hideManholeSheet();
     updateProgress(); scheduleDraw(); saveSessionSoon(true);
     toast('저장됨 — 맨홀 ' + getNo(m), 'good');
   }
+  async function decodePhotoBitmap(file) {
+    if (window.createImageBitmap) {
+      // EXIF 방향(세로 촬영)을 반영해 디코딩
+      try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e1) {}
+      try { return await createImageBitmap(file); } catch (e2) {}
+    }
+    return await new Promise(function (res, rej) {
+      var url = URL.createObjectURL(file); var img = new Image();
+      img.onload = function () { URL.revokeObjectURL(url); res(img); };
+      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('decode')); };
+      img.src = url;
+    });
+  }
   async function processPhotoFile(file) {
     try {
-      var bmp = await createImageBitmap(file);
-      var maxDim = 1600, w = bmp.width, h = bmp.height;
-      var sc = Math.min(1, maxDim / Math.max(w, h));
-      var cw = Math.max(1, Math.round(w * sc)), ch = Math.max(1, Math.round(h * sc));
+      var bmp = await decodePhotoBitmap(file);
+      var sw = bmp.width || bmp.naturalWidth || 0, sh = bmp.height || bmp.naturalHeight || 0;
+      if (!sw || !sh) throw new Error('empty');
+      // v2.2: 세로로 찍은 사진(h > w)은 '배수설비' 앱과 같은 4:3 가로 중앙 크롭으로 저장
+      //       (90도 회전하면 위에서 내려다본 맨홀이 옆으로 누우므로 회전하지 않고 가로 4:3 중앙 크롭)
+      var sx = 0, sy = 0, cw0 = sw, ch0 = sh;
+      if (sh > sw) {
+        cw0 = sw;
+        ch0 = Math.max(1, Math.round(sw * 3 / 4));
+        sy = Math.max(0, Math.round((sh - ch0) / 2));
+      }
+      var maxDim = 1600;
+      var sc = Math.min(1, maxDim / Math.max(cw0, ch0));
+      var cw = Math.max(1, Math.round(cw0 * sc)), ch = Math.max(1, Math.round(ch0 * sc));
       var c = document.createElement('canvas'); c.width = cw; c.height = ch;
-      var cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cw, ch); cx.drawImage(bmp, 0, 0, cw, ch);
+      var cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cw, ch);
+      cx.drawImage(bmp, sx, sy, cw0, ch0, 0, 0, cw, ch);
       if (bmp.close) bmp.close();
-      var blob = await new Promise(function (res) { c.toBlob(function (b) { res(b); }, 'image/jpeg', 0.85); });
+      var blob = await new Promise(function (res) { c.toBlob(function (b) { res(b); }, 'image/jpeg', 0.86); });
       if (blob) return blob;
     } catch (e) { /* fallback */ }
     return file;
@@ -2027,8 +2169,8 @@
   function toggleFocusPipe(id) {
     state.focusPipeId = state.focusPipeId === id ? null : id;
     applyFocusClass();
-    var sh = $('manholeSheet').querySelector('.sheet');
-    if (sh && state.focusPipeId) { sh.classList.add('peek'); $('manholeSheet').classList.add('peek'); }
+    // v2.2: 관로 카드 포커스 시 시트는 반 높이 유지(전체였다면 반 높이로 복귀 + 재중앙)
+    if (state.focusPipeId) ensureSheetHalf();
     scheduleDraw();
     if (state.focusPipeId) startPulse();
   }
@@ -2070,6 +2212,7 @@
   }
   function onPipeCardsClick(ev) {
     if (!state.sheet) return;
+    ensureSheetHalf();
     var t = ev.target;
     var cl = function (sel) { return t && t.closest ? t.closest(sel) : null; };
     var el;
@@ -2152,6 +2295,9 @@
     var t = ev.target;
     if (!t || !t.getAttribute) return;
     var pid = t.getAttribute('data-depth');
+    if (pid || t.closest && t.closest('.pipeCard')) {
+      ensureSheetHalf();
+    }
     if (pid) {
       state.focusPipeId = pid;
       applyFocusClass();
@@ -2171,7 +2317,12 @@
   }
   function reopenSheetAfterPipeMode() {
     if (state.sheet) {
-      if (state.activeId) { $('manholeSheet').classList.remove('hidden'); state.sheet.dirty = true; refreshSheet(); }
+      if (state.activeId) {
+        setSheetFull(false, { recenter: false });
+        $('manholeSheet').classList.remove('hidden');
+        state.sheet.dirty = true; refreshSheet();
+        centerManholeInBand(state.activeId, true);
+      }
     } else if (state.newPipeOriginId && findManhole(state.newPipeOriginId)) {
       openManholeSheet(state.newPipeOriginId, false);
     }
@@ -2648,6 +2799,7 @@
     $('setOffY').value = s.offY;
     $('setTextScale').value = sanitizeTextScale(s.textScale);
     $('setStatusOverlay').checked = !!s.statusOverlay;
+    $('setAutoDownload').checked = s.autoDownload !== false;
     $('setPipeLayer').value = s.pipeLayer || '';
     $('setPipeNoLayer').value = s.pipeNoLayer || '';
     $('setPipeSpecLayer').value = s.pipeSpecLayer || '';
@@ -2682,6 +2834,7 @@
     s.textScale = sanitizeTextScale(parseFloat($('setTextScale').value));
     s.statusOverlay = $('setStatusOverlay').checked;
     $('chkStatusOverlay').checked = s.statusOverlay;
+    s.autoDownload = $('setAutoDownload').checked;
     var oldPipeCfg = [s.pipeLayer, s.pipeNoLayer, s.pipeSpecLayer, s.arrowLayers, s.arrowBlocks].join('|');
     s.pipeLayer = ($('setPipeLayer').value || '').trim();
     s.pipeNoLayer = ($('setPipeNoLayer').value || '').trim();
@@ -3039,7 +3192,10 @@
       toggleFocusPipe: toggleFocusPipe, openNewPipeModal: openNewPipeModal, createNewPipeFromModal: createNewPipeFromModal,
       openDeleteManholeModal: openDeleteManholeModal, confirmDeleteManhole: confirmDeleteManhole,
       startNewPipeMode: startNewPipeMode, pipeMidInfo: pipeMidInfo, pointAlongPipe: pointAlongPipe,
-      serializePipesDelta: serializePipesDelta, applyPipesDelta: applyPipesDelta, buildPipeState: buildPipeState
+      serializePipesDelta: serializePipesDelta, applyPipesDelta: applyPipesDelta, buildPipeState: buildPipeState,
+      // v2.2
+      processPhotoFile: processPhotoFile, setSheetFull: setSheetFull, isSheetFull: isSheetFull,
+      centerManholeInBand: centerManholeInBand, visibleMapBandCenter: visibleMapBandCenter, ensureSheetHalf: ensureSheetHalf
     };
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

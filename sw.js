@@ -1,5 +1,5 @@
-/* sw.js — PipeOne Manhole v2 service worker: app-shell cache-first for 100% offline use. */
-var CACHE_NAME = 'pipeone-manhole-v2.1-2026.12.28';
+/* sw.js — PipeOne Manhole v2.2 service worker: app-shell cache-first for 100% offline use. */
+var CACHE_NAME = 'pipeone-manhole-v2.2-2026.12.28';
 var APP_SHELL = [
   './',
   './index.html',
