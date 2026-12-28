@@ -9,10 +9,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="맨홀조사">
 <title>PipeOne Manhole — 맨홀조사</title>
-<link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css">
+<link rel="manifest" href="manifest.json?v=2">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=2">
+<link rel="apple-touch-icon" href="icons/icon-192.png?v=2">
+<link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
 
@@ -192,6 +192,8 @@
         </button>
       </div>
 
+        <button class="btnDanger" id="btnDeleteManhole">맨홀 삭제 (멸실 · 오도면 · 폐쇄)</button>
+
       <!-- blocked / unconfirmed panel -->
       <div id="blockPanel" class="blockPanel hidden">
         <div class="blockTitle" id="blockTitle">개폐불가 사유</div>
@@ -260,15 +262,17 @@
           <div id="chg-yn" class="chg"></div>
         </section>
 
-        <!-- 깊이 -->
-        <section class="card">
-          <div class="cardTitle">깊이값 <span class="mutedSmall">(m · 빈칸은 -)</span></div>
-          <div class="depthGrid">
-            <label>유입1 <input id="dIn1" type="text" inputmode="decimal" placeholder="-"></label>
-            <label class="outLabel">유출 <input id="dOut" type="text" inputmode="decimal" placeholder="-"></label>
-            <label>유입2 <input id="dIn2" type="text" inputmode="decimal" placeholder="-"></label>
-            <label>유입3 <input id="dIn3" type="text" inputmode="decimal" placeholder="-"></label>
+        <!-- 연결 관로 (동적 유입 1~N / 유출 1~M) -->
+        <section class="card" id="pipeSection">
+          <div class="cardTitle row">
+            <span>연결 관로 <span class="mutedSmall" id="pipeCountLbl"></span></span>
+            <span class="pipeHeadBtns">
+              <button class="miniBtn" id="btnAddManualPipe">+ 관로 추가</button>
+              <button class="miniBtn goldBtn" id="btnNewPipe">+ 신규 관로</button>
+            </span>
           </div>
+          <div id="pipeCards" class="pipeCards"></div>
+          <div class="hintSmall">파랑 = 유입 · 빨강 = 유출 · 카드를 누르면 도면에서 해당 관로를 강조합니다.</div>
           <div id="depthWarn" class="warnBanner yellow hidden"></div>
           <div id="chg-depth" class="chg"></div>
         </section>
@@ -397,6 +401,16 @@
       <label class="setRow check"><input id="setDepthText" type="checkbox" checked><span>깊이값 텍스트 함께 생성 (HT_시점깊이값 / HT_종점깊이값)</span></label>
       <label class="setRow"><span>깊이 문자 높이 (m)</span><input id="setDepthHeight" type="number" step="0.1" min="0.1" value="1.0"></label>
 
+      <div class="setGroup">관로 (v2)</div>
+      <label class="setRow"><span>관로 레이어 (비우면 자동)</span><input id="setPipeLayer" type="text" placeholder="자동: !!조사대상_대보"></label>
+      <label class="setRow"><span>관로번호 레이어</span><input id="setPipeNoLayer" type="text" placeholder="자동"></label>
+      <label class="setRow"><span>관로제원 레이어</span><input id="setPipeSpecLayer" type="text" placeholder="자동"></label>
+      <label class="setRow"><span>흐름 화살표 레이어 (쉼표)</span><input id="setArrowLayers" type="text" placeholder="예: 화살표,FLOW_ARROW"></label>
+      <label class="setRow"><span>흐름 화살표 블록명 (쉼표)</span><input id="setArrowBlocks" type="text" placeholder="예: ARROW1,FLOW"></label>
+      <label class="setRow"><span>맨홀-관로 스냅 거리 (m)</span><input id="setSnapTol" type="number" step="0.1" min="0.1" value="1"></label>
+      <label class="setRow"><span>관로 분할 스냅 (m)</span><input id="setSplitSnap" type="number" step="0.1" min="0.5" value="2"></label>
+      <div class="setNote" id="setPipeNote"></div>
+
       <div class="setGroup">위치 · 좌표계</div>
       <label class="setRow"><span>TM 좌표계</span>
         <select id="setCrs">
@@ -454,6 +468,50 @@
   </div>
 </div>
 
+<!-- ===== New pipe modal (v2) ===== -->
+<div id="newPipeModal" class="overlay center hidden">
+  <div class="modalCard">
+    <div class="modalHead">
+      <div class="sheetTitle">신규 관로 추가</div>
+      <button class="closeBtn" data-close="newPipeModal">✕</button>
+    </div>
+    <div class="modalBody formBody">
+      <div class="setNote" id="newPipeEnds">A → B</div>
+      <div class="setGroup">관종</div>
+      <div class="chipRow" id="npTypeChips"></div>
+      <div id="npTypeCustomWrap" class="hidden"><input id="npTypeCustom" type="text" placeholder="관종 직접입력 (예: DCIP)" autocomplete="off"></div>
+      <div class="setGroup">관경 (mm)</div>
+      <div class="chipRow" id="npDiaChips"></div>
+      <div id="npDiaCustomWrap" class="hidden"><input id="npDiaCustom" type="text" inputmode="numeric" placeholder="관경 직접입력 (예: 350)" autocomplete="off"></div>
+      <div class="setGroup">유수 방향</div>
+      <div class="segRow two" id="npDirSeg">
+        <button data-dir="ab" class="on">A → B</button>
+        <button data-dir="ba">B → A</button>
+      </div>
+      <div class="setNote" id="npPreview"></div>
+    </div>
+    <div class="modalFoot">
+      <button class="btnGhost" data-close="newPipeModal">취소</button>
+      <button class="btnPrimary" id="btnCreateNewPipe">관로 만들기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Delete manhole modal (v2) ===== -->
+<div id="deleteManholeModal" class="overlay center hidden">
+  <div class="modalCard small">
+    <div class="modalHead"><div class="sheetTitle">맨홀 삭제</div><button class="closeBtn" data-close="deleteManholeModal">✕</button></div>
+    <div class="modalBody">
+      <div class="confirmMsg" id="delMhMsg" style="padding:0 0 8px">삭제 사유를 선택하세요.</div>
+      <div class="chipRow" id="delMhReasonChips"></div>
+    </div>
+    <div class="modalFoot">
+      <button class="btnGhost" data-close="deleteManholeModal">취소</button>
+      <button class="btnPrimary danger" id="btnConfirmDeleteManhole">삭제</button>
+    </div>
+  </div>
+</div>
+
 <!-- ===== Confirm dialog ===== -->
 <div id="confirmDialog" class="overlay center hidden">
   <div class="modalCard small">
@@ -468,9 +526,9 @@
 
 <div id="toastWrap"></div>
 
-<script src="geo.js"></script>
-<script src="zip.js"></script>
-<script src="dxf-io.js"></script>
-<script src="app.js"></script>
+<script src="geo.js?v=2"></script>
+<script src="zip.js?v=2"></script>
+<script src="dxf-io.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

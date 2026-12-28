@@ -31,6 +31,106 @@
   function sanitizeFileName(s) { return String(s).replace(/[\\/:*?"<>|\s]+/g, '_'); }
   function fmtM(n) { return (Math.round(n * 100) / 100).toFixed(2); }
   function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+  function round2(n) { return Math.round(n * 100) / 100; }
+  function fmtLen(n) { return String(round2(n)); }
+  function clonePt(p) { return { x: p.x, y: p.y, b: p.b || 0 }; }
+  function clonePts2(pts) { var o = []; for (var i = 0; i < pts.length; i++) o.push(clonePt(pts[i])); return o; }
+  function ptsEqual(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (Math.abs(a[i].x - b[i].x) > 1e-6 || Math.abs(a[i].y - b[i].y) > 1e-6) return false;
+    return true;
+  }
+  function polylineLen(pts) {
+    var s = 0;
+    for (var i = 1; i < pts.length; i++) s += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    return s;
+  }
+  function reversePts(pts) {
+    var n = pts.length, out = [];
+    for (var i = 0; i < n; i++) {
+      var src = pts[n - 1 - i];
+      var b = 0;
+      if (i < n - 1) { var ob = pts[n - 2 - i].b || 0; b = ob ? -ob : 0; }
+      out.push({ x: src.x, y: src.y, b: b });
+    }
+    return out;
+  }
+  function badgeChar(n) {
+    var chars = '\u2460\u2461\u2462\u2463\u2464\u2465\u2466\u2467\u2468\u2469\u246A\u246B\u246C\u246D\u246E\u246F\u2470\u2471\u2472\u2473';
+    if (n >= 1 && n <= 20) return chars.charAt(n - 1);
+    return '(' + n + ')';
+  }
+  function clockOf(dx, dy) {
+    var deg = Math.atan2(dx, dy) * 180 / Math.PI;
+    if (deg < 0) deg += 360;
+    var h = Math.round(deg / 30);
+    if (h === 0 || h === 12) return 12;
+    return h;
+  }
+  function clockOrder(h) { return h === 12 ? 0 : h; }
+  function pipeEndPoint(pipe, end) { return end === 'S' ? pipe.pts[0] : pipe.pts[pipe.pts.length - 1]; }
+  function pointAlongPipe(pipe, end, distW) {
+    var pts = pipe.pts, n = pts.length, acc = 0, remain = Math.max(0, distW);
+    if (end === 'S') {
+      if (remain <= 0) return { x: pts[0].x, y: pts[0].y };
+      for (var i = 0; i < n - 1; i++) {
+        var L = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+        if (acc + L >= remain) { var t = L > 0 ? (remain - acc) / L : 0; return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * t, y: pts[i].y + (pts[i + 1].y - pts[i].y) * t }; }
+        acc += L;
+      }
+      return { x: pts[n - 1].x, y: pts[n - 1].y };
+    }
+    if (remain <= 0) return { x: pts[n - 1].x, y: pts[n - 1].y };
+    for (var j = n - 1; j > 0; j--) {
+      var L2 = Math.hypot(pts[j - 1].x - pts[j].x, pts[j - 1].y - pts[j].y);
+      if (acc + L2 >= remain) { var t2 = L2 > 0 ? (remain - acc) / L2 : 0; return { x: pts[j].x + (pts[j - 1].x - pts[j].x) * t2, y: pts[j].y + (pts[j - 1].y - pts[j].y) * t2 }; }
+      acc += L2;
+    }
+    return { x: pts[0].x, y: pts[0].y };
+  }
+  function normReadableDeg(deg) { while (deg > 90) deg -= 180; while (deg <= -90) deg += 180; return deg; }
+  function pipeSegmentAngleDeg(pipe, end) {
+    var pts = pipe.pts, n = pts.length;
+    var a = end === 'S' ? pts[0] : pts[n - 1];
+    var b = end === 'S' ? pts[1] : pts[n - 2];
+    if (!a || !b) return 0;
+    return normReadableDeg(Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI);
+  }
+  function pipeMidInfo(pts) {
+    var total = polylineLen(pts), half = total / 2, acc = 0;
+    for (var i = 0; i < pts.length - 1; i++) {
+      var L = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+      if (acc + L >= half) {
+        var t = L > 0 ? (half - acc) / L : 0;
+        var x = pts[i].x + (pts[i + 1].x - pts[i].x) * t, y = pts[i].y + (pts[i + 1].y - pts[i].y) * t;
+        var deg = normReadableDeg(Math.atan2(pts[i + 1].y - pts[i].y, pts[i + 1].x - pts[i].x) * 180 / Math.PI);
+        return { x: x, y: y, rotDeg: deg };
+      }
+      acc += L;
+    }
+    var n = pts.length - 1;
+    return { x: pts[n].x, y: pts[n].y, rotDeg: 0 };
+  }
+  function dedupePts(pts) {
+    var out = [pts[0]];
+    for (var i = 1; i < pts.length; i++) {
+      var prev = out[out.length - 1];
+      if (Math.hypot(pts[i].x - prev.x, pts[i].y - prev.y) > 0.02) out.push(pts[i]);
+      else if (i === pts.length - 1) out[out.length - 1] = pts[i];
+    }
+    return out;
+  }
+  var pulseRaf = null, pulseLast = 0;
+  function startPulse() {
+    if (pulseRaf) return;
+    function tick() {
+      if (!state.focusPipeId || !state.activeId) { pulseRaf = null; scheduleDraw(); return; }
+      var now = performance.now();
+      if (now - pulseLast > 45) { pulseLast = now; draw(); }
+      pulseRaf = requestAnimationFrame(tick);
+    }
+    pulseRaf = requestAnimationFrame(tick);
+  }
   function escHtml(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
 
   /* Block the synthetic "ghost click" that mobile browsers fire right after a canvas tap
@@ -40,12 +140,13 @@
     window.addEventListener('click', h, true);
     setTimeout(function () { window.removeEventListener('click', h, true); }, ms || 450);
   }
-  var confirmCb = null;
-  function showConfirm(title, msg, onYes, yesLabel) {
+  var confirmCb = null, confirmNoCb = null;
+  function showConfirm(title, msg, onYes, yesLabel, onNo, noLabel) {
     $('confirmTitle').textContent = title;
     $('confirmMsg').textContent = msg;
     $('confirmYes').textContent = yesLabel || '확인';
-    confirmCb = onYes;
+    $('confirmNo').textContent = noLabel || '취소';
+    confirmCb = onYes; confirmNoCb = onNo || null;
     $('confirmDialog').classList.remove('hidden');
   }
 
@@ -96,7 +197,9 @@
   function defaultSettings() {
     return {
       layerName: '_HT_맨홀조사', textHeight: 0.7, textColor: 84, textStyle: 'auto', depthText: true, depthHeight: 1.0,
-      crs: 'EPSG:5186', offX: 0, offY: 0, textScale: 1.0, statusOverlay: true
+      crs: 'EPSG:5186', offX: 0, offY: 0, textScale: 1.0, statusOverlay: true,
+      pipeLayer: '', pipeNoLayer: '', pipeSpecLayer: '', arrowLayers: '', arrowBlocks: '',
+      snapTol: 1.0, splitSnap: 2.0, histLayer: '_HT_변경이력', delLayer: '_HT_삭제표시'
     };
   }
   var state = {
@@ -109,7 +212,11 @@
     gps: { on: false, lat: null, lon: null, acc: null, x: null, y: null, heading: null, abs: false, watchId: null, err: '' },
     nextNewNum: 1,
     sheet: null, // open manhole form state
-    crsNote: ''
+    crsNote: '',
+    // v2 pipe state
+    pipes: [], pipeById: {}, pipeNet: null, pipeStats: null,
+    deletedManholes: {}, changeLog: [], manualSeq: 1, nextNewPipeNum: 1,
+    focusPipeId: null, newPipeA: null, np: null, delMh: null, lastExport: null
   };
   var view = { cx: 0, cy: 0, scale: 1, rot: 0 }; // cx,cy = shifted coords (world - R.ox/oy)
   var R = { ox: 0, oy: 0, cells: new Map(), textCells: new Map(), cs: 120, layerColors: [], aciCache: {}, W: 0, H: 0, dpr: 1, drawing: false };
@@ -234,6 +341,105 @@
     fitToBBox(b, 0.92);
   }
 
+  /* ============ v2 connected pipe highlight (screen space) ============ */
+  function polylineScreenLen(sp) {
+    var s = 0;
+    for (var i = 1; i < sp.length; i++) s += Math.hypot(sp[i][0] - sp[i - 1][0], sp[i][1] - sp[i - 1][1]);
+    return s;
+  }
+  function pointAlongScreenPolyline(sp, distPx) {
+    var acc = 0;
+    for (var i = 0; i < sp.length - 1; i++) {
+      var L = Math.hypot(sp[i + 1][0] - sp[i][0], sp[i + 1][1] - sp[i][1]);
+      if (acc + L >= distPx) {
+        var t = L > 0 ? (distPx - acc) / L : 0;
+        return [sp[i][0] + (sp[i + 1][0] - sp[i][0]) * t, sp[i][1] + (sp[i + 1][1] - sp[i][1]) * t];
+      }
+      acc += L;
+    }
+    return sp[sp.length - 1];
+  }
+  function drawArrowHead(c, base, tip, color, focused) {
+    var ang = Math.atan2(tip[1] - base[1], tip[0] - base[0]);
+    var size = focused ? 15 : 12;
+    c.save(); c.translate(tip[0], tip[1]); c.rotate(ang);
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(-size, -size * 0.58); c.lineTo(-size, size * 0.58); c.closePath();
+    c.fillStyle = color; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1.6; c.stroke();
+    c.restore();
+  }
+  function drawConnectedPipes(c, W, H) {
+    if (!state.model || !state.activeId || !state.pipes || !state.pipes.length) return;
+    var m = findManhole(state.activeId);
+    if (!m || state.deletedManholes[state.activeId]) return;
+    var conns = getPipeConnections(state.activeId);
+    if (!conns.length) return;
+    var now = performance.now();
+    for (var i = 0; i < conns.length; i++) {
+      var cn = conns[i], pipe = cn.pipe;
+      var col = cn.role === 'in' ? '#2563EB' : '#DC2626';
+      var sp = pipe.pts.map(function (p) { return w2s(p.x, p.y); });
+      if (sp.length < 2) continue;
+      var focused = state.focusPipeId === pipe.id;
+      var pipePx = polylineScreenLen(sp);
+      if (pipePx < 4) continue;
+      c.lineJoin = 'round'; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(sp[0][0], sp[0][1]);
+      for (var j = 1; j < sp.length; j++) c.lineTo(sp[j][0], sp[j][1]);
+      c.strokeStyle = 'rgba(255,255,255,0.92)'; c.lineWidth = focused ? 13 : 9; c.stroke();
+      c.strokeStyle = col; c.lineWidth = focused ? 7.5 : 5; c.stroke();
+      if (focused) {
+        var pulse = (Math.sin(now / 170) + 1) / 2;
+        c.strokeStyle = 'rgba(250,204,21,' + (0.45 + 0.55 * pulse).toFixed(2) + ')';
+        c.lineWidth = 3 + pulse * 4; c.stroke();
+      }
+      // direction vector on screen away from the manhole along the pipe
+      var spFromEnd = cn.end === 'S' ? sp : sp.slice().reverse();
+      var e0 = spFromEnd[0];
+      var p2 = pointAlongScreenPolyline(spFromEnd, Math.min(pipePx, 40));
+      var dxs = p2[0] - e0[0], dys = p2[1] - e0[1];
+      var dsl = Math.hypot(dxs, dys) || 1; dxs /= dsl; dys /= dsl;
+      var nearPx = Math.min(20, pipePx * 0.22);
+      var arrowLen = Math.max(8, Math.min(15, pipePx * 0.2));
+      var tip, base;
+      if (cn.role === 'in') {
+        tip = [e0[0] + dxs * nearPx, e0[1] + dys * nearPx];
+        base = [tip[0] + dxs * arrowLen, tip[1] + dys * arrowLen];
+      } else {
+        base = [e0[0] + dxs * nearPx, e0[1] + dys * nearPx];
+        tip = [base[0] + dxs * arrowLen, base[1] + dys * arrowLen];
+      }
+      drawArrowHead(c, base, tip, col, focused);
+      // numbered badge
+      var badgePx = Math.min(Math.max(26, nearPx + arrowLen + 16), Math.max(14, pipePx - 10));
+      var bp = pointAlongScreenPolyline(spFromEnd, badgePx);
+      var R0 = focused ? 14 : 12;
+      if (focused) {
+        var pulse2 = (Math.sin(now / 170) + 1) / 2;
+        c.beginPath(); c.arc(bp[0], bp[1], R0 + 3 + pulse2 * 3, 0, TWO_PI);
+        c.strokeStyle = 'rgba(250,204,21,' + (0.5 + 0.5 * pulse2).toFixed(2) + ')'; c.lineWidth = 3; c.stroke();
+      }
+      c.beginPath(); c.arc(bp[0], bp[1], R0, 0, TWO_PI);
+      c.fillStyle = col; c.fill();
+      c.strokeStyle = '#fff'; c.lineWidth = 2.2; c.stroke();
+      c.fillStyle = '#fff'; c.font = '800 ' + (focused ? 14 : 12.5) + 'px ' + FONT_STACK;
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(String(i + 1), bp[0], bp[1] + 0.5);
+      // pipe number label when focused
+      if (focused && pipe.number) {
+        var lbl = pipe.number;
+        c.font = '800 11px ' + FONT_STACK;
+        var tw = c.measureText(lbl).width + 12;
+        var lx = bp[0] - tw / 2, ly = bp[1] - R0 - 21;
+        c.fillStyle = 'rgba(26,23,36,0.9)';
+        c.beginPath();
+        if (c.roundRect) c.roundRect(lx, ly, tw, 18, 6); else c.rect(lx, ly, tw, 18);
+        c.fill();
+        c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText(lbl, bp[0], ly + 9.5);
+      }
+    }
+  }
+
   /* ============ draw ============ */
   function draw() {
     dirty = false;
@@ -315,8 +521,11 @@
       }
     }
 
-    // ---- manhole status overlay (screen space) ----
+    // ---- v2 connected pipes highlight (screen space) ----
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawConnectedPipes(ctx, W, H);
+
+    // ---- manhole status overlay (screen space) ----
     if (state.settings.statusOverlay) {
       var r = Math.max(2.2, Math.min(7.5, scale * 9));
       var ms = allManholes();
@@ -333,6 +542,12 @@
         if (m.id === state.activeId) {
           ctx.beginPath(); ctx.arc(sp[0], sp[1], r + 5.5, 0, TWO_PI);
           ctx.strokeStyle = '#4F1B87'; ctx.lineWidth = 2.5; ctx.stroke();
+        }
+        if (state.deletedManholes[m.id]) {
+          var xs = r + 4;
+          ctx.strokeStyle = '#DC2626'; ctx.lineWidth = 2.4;
+          ctx.beginPath(); ctx.moveTo(sp[0] - xs, sp[1] - xs); ctx.lineTo(sp[0] + xs, sp[1] + xs);
+          ctx.moveTo(sp[0] - xs, sp[1] + xs); ctx.lineTo(sp[0] + xs, sp[1] - xs); ctx.stroke();
         }
       }
     }
@@ -435,6 +650,423 @@
     return { total: total, done: done, blocked: blocked, unconf: unconf, none: none, newCount: nw, dummy: dummy, complete: complete };
   }
 
+  /* ============ v2: pipe network state & operations ============ */
+  function getPipeById(id) {
+    if (id == null) return null;
+    if (!state.pipeById) state.pipeById = {};
+    if (state.pipeById[id]) return state.pipeById[id];
+    for (var i = 0; i < state.pipes.length; i++) if (state.pipes[i].id === id) { state.pipeById[id] = state.pipes[i]; return state.pipes[i]; }
+    return null;
+  }
+  function buildPipeState(model) {
+    var net = DXFIO.buildPipeNetwork(model, {
+      pipeLayer: state.settings.pipeLayer || '', pipeNoLayer: state.settings.pipeNoLayer || '', pipeSpecLayer: state.settings.pipeSpecLayer || '',
+      arrowLayers: state.settings.arrowLayers || '', arrowBlocks: state.settings.arrowBlocks || ''
+    });
+    state.pipeNet = net;
+    state.pipeStats = net.stats;
+    state.pipes = net.pipes;
+    state.pipeById = {};
+    for (var i = 0; i < state.pipes.length; i++) state.pipeById[state.pipes[i].id] = state.pipes[i];
+    return net;
+  }
+  function newManualKey() { return 'man' + (state.manualSeq++); }
+  function ensureFormArrays(form) {
+    if (!form.depths) form.depths = {};
+    if (!form.manual) form.manual = [];
+  }
+  function hydrateFormDepths(m, form) {
+    ensureFormArrays(form);
+    if (form._hydrated) return;
+    form._hydrated = true;
+    if (form._hasV2Depths) return;
+    if (Object.keys(form.depths).length > 0 || form.manual.length > 0) return;
+    var conns = getPipeConnections(m.id);
+    var in1 = form.in1 || '', out = form.out || '', in2 = form.in2 || '', in3 = form.in3 || '';
+    if (conns.length) {
+      var firstIn = null, firstOut = null;
+      for (var i = 0; i < conns.length; i++) {
+        if (conns[i].role === 'in' && !firstIn) firstIn = conns[i];
+        if (conns[i].role === 'out' && !firstOut) firstOut = conns[i];
+      }
+      if (in1 && firstIn) form.depths[firstIn.pipe.id] = in1;
+      if (out && firstOut) form.depths[firstOut.pipe.id] = out;
+      if (in2) form.manual.push({ key: newManualKey(), role: 'in', depth: in2 });
+      if (in3) form.manual.push({ key: newManualKey(), role: 'in', depth: in3 });
+    } else {
+      form.manual.push({ key: newManualKey(), role: 'in', depth: in1 });
+      form.manual.push({ key: newManualKey(), role: 'out', depth: out });
+      if (in2) form.manual.push({ key: newManualKey(), role: 'in', depth: in2 });
+      if (in3) form.manual.push({ key: newManualKey(), role: 'in', depth: in3 });
+    }
+  }
+  function getPipeConnections(manholeId) {
+    var m = findManhole(manholeId);
+    if (!m || !state.pipes || !state.pipes.length) return [];
+    var pos = getPos(m);
+    var tol = state.settings.snapTol != null ? state.settings.snapTol : 1.0;
+    var out = [];
+    for (var i = 0; i < state.pipes.length; i++) {
+      var pipe = state.pipes[i];
+      if (pipe.removed || pipe.deleted) continue;
+      if (!pipe.pts || pipe.pts.length < 2) continue;
+      var n = pipe.pts.length;
+      var dS = Math.hypot(pipe.pts[0].x - pos.x, pipe.pts[0].y - pos.y);
+      var dE = Math.hypot(pipe.pts[n - 1].x - pos.x, pipe.pts[n - 1].y - pos.y);
+      var end = null;
+      if (dS <= tol && dS <= dE) end = 'S';
+      else if (dE <= tol) end = 'E';
+      if (!end) continue;
+      var role = end === 'S' ? 'out' : 'in';
+      var d0 = end === 'S' ? { x: pipe.pts[1].x - pipe.pts[0].x, y: pipe.pts[1].y - pipe.pts[0].y } : { x: pipe.pts[n - 2].x - pipe.pts[n - 1].x, y: pipe.pts[n - 2].y - pipe.pts[n - 1].y };
+      var dl = Math.hypot(d0.x, d0.y) || 1;
+      var ux = d0.x / dl, uy = d0.y / dl;
+      var hour = clockOf(ux, uy);
+      out.push({ pipe: pipe, end: end, role: role, ux: ux, uy: uy, hour: hour, clock: hour + '시', angle: Math.atan2(uy, ux) });
+    }
+    out.sort(function (a, b) {
+      if (a.role !== b.role) return a.role === 'in' ? -1 : 1;
+      return clockOrder(a.hour) - clockOrder(b.hour);
+    });
+    return out;
+  }
+  function pipeSpecSummary(pipe) {
+    if (!pipe || !pipe.specParts) return '제원 없음';
+    var t = pipe.type || '?';
+    var d = (pipe.dia !== '' && pipe.dia != null) ? (pipe.diaPrefix ? 'Ø' + pipe.dia : String(pipe.dia)) : '?';
+    var L = pipe.specL != null ? 'L' + fmtLen(pipe.specL) + 'm' : 'L?';
+    return t + ' · ' + d + ' · ' + L;
+  }
+  function buildPipeSpecText(pipe) {
+    if (!pipe) return '';
+    var parts = pipe.specParts ? pipe.specParts.slice() : null;
+    if (!parts || parts.length < 4) {
+      var sp = DXFIO.parsePipeSpec(pipe.specRaw || '');
+      if (sp && sp.valid) parts = sp.parts.slice();
+      else return pipe.specRaw || '';
+    }
+    parts[1] = pipe.type != null ? pipe.type : parts[1];
+    if (pipe.dia !== '' && pipe.dia != null) parts[2] = (pipe.diaPrefix || '') + pipe.dia;
+    if (pipe.specL != null) parts[3] = 'L' + fmtLen(pipe.specL);
+    return parts.join('/');
+  }
+  function getSheetEntries(m, form) {
+    hydrateFormDepths(m, form);
+    var conns = getPipeConnections(m.id);
+    var inPipes = [], outPipes = [];
+    for (var i = 0; i < conns.length; i++) {
+      var c = conns[i];
+      var pipe = c.pipe;
+      var e = {
+        kind: 'pipe', key: pipe.id, pipe: pipe, conn: c, end: c.end, role: c.role, hour: c.hour, clock: c.clock,
+        side: pipe.splitSide || '', depth: form.depths[pipe.id] != null ? form.depths[pipe.id] : '',
+        pipeNo: pipe.number || '(번호없음)', pipeId: pipe.id, spec: pipeSpecSummary(pipe)
+      };
+      if (c.role === 'in') inPipes.push(e); else outPipes.push(e);
+    }
+    var ordered = inPipes.slice();
+    var mans = form.manual || [];
+    for (var a = 0; a < mans.length; a++) if (mans[a].role !== 'out') ordered.push({ kind: 'manual', key: mans[a].key, role: 'in', hour: null, clock: '', side: '', depth: mans[a].depth != null ? mans[a].depth : '', manual: mans[a] });
+    for (var b = 0; b < outPipes.length; b++) ordered.push(outPipes[b]);
+    for (var c2 = 0; c2 < mans.length; c2++) if (mans[c2].role === 'out') ordered.push({ kind: 'manual', key: mans[c2].key, role: 'out', hour: null, clock: '', side: '', depth: mans[c2].depth != null ? mans[c2].depth : '', manual: mans[c2] });
+    for (var k = 0; k < ordered.length; k++) { ordered[k].num = k + 1; ordered[k].badge = badgeChar(k + 1); }
+    return ordered;
+  }
+  function getDepthTokens(entries) {
+    var ins = [], outs = [];
+    for (var i = 0; i < entries.length; i++) { if (entries[i].role === 'in') ins.push(entries[i]); else if (entries[i].role === 'out') outs.push(entries[i]); }
+    var toks = [];
+    for (var a = 0; a < ins.length; a++) toks.push('유입' + (a + 1) + ':' + fmtDepth(ins[a].depth));
+    if (outs.length <= 1) toks.push('유출:' + fmtDepth(outs.length ? outs[0].depth : ''));
+    else for (var b = 0; b < outs.length; b++) toks.push('유출' + (b + 1) + ':' + fmtDepth(outs[b].depth));
+    if (!ins.length && !outs.length) toks = ['유입1:-', '유출:-'];
+    return toks;
+  }
+  function updateRefToMid(pipe, includeNum) {
+    var mid = pipeMidInfo(pipe.pts);
+    if (includeNum && pipe.numRef) {
+      pipe.numRef.x = mid.x; pipe.numRef.y = mid.y + 0.4; pipe.numRef.ax = mid.x; pipe.numRef.ay = mid.y + 0.4;
+      pipe.numRef.rot = mid.rotDeg;
+    }
+    if (pipe.specRef) {
+      var specTxt = buildPipeSpecText(pipe);
+      pipe.specRaw = specTxt;
+      pipe.specRef.rawText = specTxt; pipe.specRef.text = specTxt;
+      pipe.specRef.x = mid.x; pipe.specRef.y = mid.y - 0.7; pipe.specRef.ax = mid.x; pipe.specRef.ay = mid.y - 0.7;
+      pipe.specRef.rot = mid.rotDeg;
+    }
+  }
+  function applyPipeSpec(pipe, field, value) {
+    if (!pipe) return;
+    var oldType = pipe.type, oldDia = pipe.dia;
+    if (field === 'type') {
+      if (!value) return;
+      pipe.type = value;
+      if (String(oldType) !== String(pipe.type)) pipe.changes.push('관종 ' + oldType + '→' + pipe.type);
+    } else {
+      if (value === '' || value == null) return;
+      pipe.dia = String(value);
+      if (String(oldDia) !== String(pipe.dia)) pipe.changes.push('관경 ' + oldDia + '→' + pipe.dia);
+    }
+    pipe.specRaw = buildPipeSpecText(pipe);
+    if (pipe.specRef) { pipe.specRef.rawText = pipe.specRaw; pipe.specRef.text = pipe.specRaw; }
+    scheduleDraw(); saveSessionSoon(true);
+  }
+  function nextPipeNumber(num) {
+    var s = String(num || '').trim();
+    if (!s) return 'NEW-1';
+    var m = /^(.*?)-(\d+)$/.exec(s);
+    var base = m ? m[1] : s;
+    var maxN = 0;
+    state.pipes.forEach(function (p) {
+      if (p.removed) return;
+      var v = p.number || '';
+      var mm = /^(.*?)-(\d+)$/.exec(v);
+      if (mm && mm[1] === base) maxN = Math.max(maxN, parseInt(mm[2], 10));
+    });
+    return base + '-' + (maxN + 1);
+  }
+  function pickAdjacentSymBlock(pipe) {
+    var pts = pipe.pts;
+    if (pts && pts.length) {
+      var ends = [pts[0], pts[pts.length - 1]];
+      var best = null, bd = 30;
+      var ms = allManholes();
+      for (var i = 0; i < ms.length; i++) {
+        if (state.deletedManholes[ms[i].id] || !ms[i].symName) continue;
+        var p = getPos(ms[i]);
+        for (var e = 0; e < 2; e++) {
+          var d = Math.hypot(p.x - ends[e].x, p.y - ends[e].y);
+          if (d < bd) { bd = d; best = ms[i].symName; }
+        }
+      }
+      if (best) return best;
+    }
+    return 'RSB601';
+  }
+  function reversePipeFlow(pipeId, opts) {
+    opts = opts || {};
+    var pipe = getPipeById(pipeId);
+    if (!pipe || pipe.removed || pipe.deleted) return false;
+    pipe.pts = reversePts(pipe.pts);
+    pipe.flowReversed = !pipe.flowReversed;
+    pipe.len = round2(polylineLen(pipe.pts));
+    var note = opts.note || '흐름 반전';
+    pipe.changes.push(note + (pipe.number ? ' ' + pipe.number : ''));
+    var mid = pipeMidInfo(pipe.pts);
+    state.changeLog.push({ type: 'reverse', ts: Date.now(), pipeId: pipe.id, pipeNo: pipe.number, text: '흐름반전 ' + (pipe.number || pipe.id), hx: mid.x, hy: mid.y + 0.95 });
+    scheduleDraw(); saveSessionSoon(true);
+    return true;
+  }
+  function markPipeDeleted(pipeId, reason) {
+    var pipe = getPipeById(pipeId);
+    if (!pipe || pipe.removed || pipe.deleted) return false;
+    pipe.deleted = { reason: reason || '폐관', at: Date.now() };
+    pipe.changes.push('관로삭제(' + pipe.deleted.reason + ')');
+    var mid = pipeMidInfo(pipe.pts);
+    state.changeLog.push({ type: 'deletepipe', ts: Date.now(), pipeId: pipe.id, pipeNo: pipe.number, reason: pipe.deleted.reason,
+      text: '관로삭제(' + pipe.deleted.reason + ') ' + (pipe.number || pipe.id), hx: mid.x, hy: mid.y + 1.75 });
+    if (state.focusPipeId === pipe.id) state.focusPipeId = null;
+    scheduleDraw(); saveSessionSoon(true);
+    return true;
+  }
+  function findNearestPipeSnap(x, y) {
+    var thr = Math.max(state.settings.splitSnap || 2, Math.min(8, 18 / Math.max(view.scale, 0.001)));
+    var best = null;
+    for (var i = 0; i < state.pipes.length; i++) {
+      var pipe = state.pipes[i];
+      if (pipe.removed || pipe.deleted || !pipe.pts || pipe.pts.length < 2) continue;
+      var info = DXFIO.nearestPtOnPolyline(x, y, pipe.pts);
+      if (info.dist <= thr && (!best || info.dist < best.dist)) best = { pipe: pipe, x: info.x, y: info.y, dist: info.dist, seg: info.seg, t: info.t, s: info.s, thr: thr };
+    }
+    return best;
+  }
+  function splitPipeAt(snap) {
+    var pipe = snap.pipe;
+    if (!pipe || pipe.removed || pipe.deleted) return null;
+    var info = DXFIO.nearestPtOnPolyline(snap.x, snap.y, pipe.pts);
+    var pts = pipe.pts;
+    var idx = info.seg;
+    var P = { x: info.x, y: info.y, b: 0 };
+    var A = [];
+    for (var i = 0; i <= idx; i++) A.push(clonePt(pts[i]));
+    if (!A.length || Math.hypot(A[A.length - 1].x - P.x, A[A.length - 1].y - P.y) > 0.03) A.push(P);
+    var B = [clonePt(P)];
+    for (var j = idx + 1; j < pts.length; j++) B.push(clonePt(pts[j]));
+    A = dedupePts(A); B = dedupePts(B);
+    if (A.length < 2 || B.length < 2) { toast('분할 위치가 관로 끝점과 너무 가깝습니다', 'warn'); return null; }
+    var id = 'n' + Date.now().toString(36) + (state.nextNewNum);
+    var num = state.nextNewNum++;
+    var no = 'NEW-' + String(num).padStart(3, '0');
+    var symName = pickAdjacentSymBlock(pipe);
+    state.newManholes[id] = {
+      id: id, no: no, x: P.x, y: P.y, origX: P.x, origY: P.y, isNew: true, dummy: false, gis: null,
+      symName: symName, symHandle: '', noHandle: '', splitFromPipeId: pipe.id
+    };
+    var oldLen = pipe.len;
+    pipe.pts = A;
+    pipe.splitSide = 'A';
+    pipe.len = polylineLen(A);
+    if (pipe.specParts) pipe.specL = round2(pipe.len);
+    pipe.changes.push('관로분할(A) L' + fmtLen(oldLen) + '→' + fmtLen(pipe.len));
+    updateRefToMid(pipe, true);
+    var newNo = nextPipeNumber(pipe.number || '관로');
+    var bLen = polylineLen(B);
+    var bPipe = {
+      id: 'sp' + Date.now().toString(36) + state.pipes.length, handle: '', kind: 'split',
+      layer: pipe.layer, color: pipe.color, constWidth: pipe.constWidth || 0, closed: false,
+      pts: B, origPts: null, number: newNo, numRef: null, origNumRef: null,
+      specRaw: '', specRef: null, origSpecRef: null, specParts: pipe.specParts ? pipe.specParts.slice() : null,
+      specL: pipe.specParts ? round2(bLen) : null, len: bLen, origLen: 0,
+      type: pipe.type, dia: pipe.dia, diaPrefix: pipe.diaPrefix, origType: pipe.type, origDia: pipe.dia, origSpecL: null, origSpecRaw: '',
+      deleted: null, removed: false, splitSide: 'B', flowReversed: false, changes: ['관로분할(B)'], flowSource: 'vertex', geoEngine: 'LWPOLYLINE'
+    };
+    bPipe.specRaw = buildPipeSpecText(bPipe);
+    var midB = pipeMidInfo(B);
+    var nref = pipe.numRef || {}, sref = pipe.specRef || {};
+    bPipe.numRef = { handle: '', layer: state.pipeNet.noLayer || nref.layer || '', rawText: newNo, text: newNo, x: midB.x, y: midB.y + 0.4, ax: midB.x, ay: midB.y + 0.4, ha: 1, va: 1, rot: midB.rotDeg, height: nref.height || 1.0, wf: nref.wf || 0.75, style: nref.style || 'GHS', color: 0 };
+    bPipe.specRef = { handle: '', layer: state.pipeNet.specLayer || sref.layer || '', rawText: bPipe.specRaw, text: bPipe.specRaw, x: midB.x, y: midB.y - 0.7, ax: midB.x, ay: midB.y - 0.7, ha: 1, va: 1, rot: midB.rotDeg, height: sref.height || 0.8, wf: sref.wf || 0.75, style: sref.style || 'GHS', color: 1 };
+    state.pipes.push(bPipe);
+    state.pipeById[bPipe.id] = bPipe;
+    state.changeLog.push({ type: 'split', ts: Date.now(), manholeId: id, manholeNo: no, pipeId: pipe.id, pipeNo: pipe.number, newPipeNo: newNo,
+      text: '관로분할 ' + (pipe.number || pipe.id) + ' → ' + (pipe.number || pipe.id) + '/' + newNo, hx: P.x + 0.9, hy: P.y + 0.9 });
+    updateProgress(); scheduleDraw(); saveSessionSoon(true);
+    openManholeSheet(id, true);
+    guardGhostClick(500);
+    toast('관로 분할: ' + (pipe.number || pipe.id) + ' / ' + newNo + ' — 새 맨홀 ' + no, 'good', 3200);
+    return { manholeId: id, upstreamId: pipe.id, downstreamId: bPipe.id, newNo: newNo };
+  }
+  function applyManholeMove(m, oldPos, newPos) {
+    var tol = state.settings.snapTol != null ? state.settings.snapTol : 1.0;
+    var movedPipes = [];
+    state.pipes.forEach(function (pipe) {
+      if (pipe.removed || pipe.deleted || !pipe.pts || pipe.pts.length < 2) return;
+      var n = pipe.pts.length;
+      var d0 = Math.hypot(pipe.pts[0].x - oldPos.x, pipe.pts[0].y - oldPos.y);
+      var d1 = Math.hypot(pipe.pts[n - 1].x - oldPos.x, pipe.pts[n - 1].y - oldPos.y);
+      var changed = false;
+      if (d0 <= tol && d0 <= d1) { pipe.pts[0] = { x: newPos.x, y: newPos.y, b: pipe.pts[0].b || 0 }; changed = true; }
+      else if (d1 <= tol) { pipe.pts[n - 1] = { x: newPos.x, y: newPos.y, b: pipe.pts[n - 1].b || 0 }; changed = true; }
+      if (changed) {
+        var oldLen = pipe.len;
+        pipe.len = polylineLen(pipe.pts);
+        if (pipe.specParts) pipe.specL = round2(pipe.len);
+        pipe.changes.push('맨홀위치변경 L' + fmtLen(oldLen) + '→' + fmtLen(pipe.len));
+        movedPipes.push(pipe);
+      }
+    });
+    return movedPipes;
+  }
+  function getManholeDeletePlan(m) {
+    var conns = getPipeConnections(m.id);
+    var ins = conns.filter(function (c) { return c.role === 'in'; });
+    var outs = conns.filter(function (c) { return c.role === 'out'; });
+    return { conns: conns, ins: ins, outs: outs, mergeable: conns.length === 2 && ins.length === 1 && outs.length === 1, inConn: ins[0], outConn: outs[0] };
+  }
+  function deleteManhole(mId, reason, merge) {
+    var m = findManhole(mId);
+    if (!m) return;
+    var plan = getManholeDeletePlan(m);
+    var pos = getPos(m);
+    var no = getNo(m);
+    state.deletedManholes[mId] = { reason: reason, at: Date.now(), merge: !!merge, pos: { x: pos.x, y: pos.y }, no: no };
+    var merged = false;
+    if (merge && plan.mergeable) {
+      var up = plan.inConn.pipe, down = plan.outConn.pipe;
+      var upPts = up.pts.map(clonePt);
+      var downPts = down.pts.map(clonePt);
+      var mergedPts = upPts.concat(downPts.slice(1));
+      up.pts = mergedPts;
+      up.len = polylineLen(mergedPts);
+      if (up.specParts) up.specL = round2(up.len);
+      up.changes.push('맨홀삭제 병합(제거:' + (down.number || down.id) + ')');
+      updateRefToMid(up, true);
+      down.removed = true;
+      down.changes.push('맨홀삭제로 병합 제거');
+      merged = true;
+      state.changeLog.push({ type: 'merge', ts: Date.now(), manholeId: mId, manholeNo: no, pipeId: up.id, pipeNo: up.number, removedPipeNo: down.number,
+        text: '맨홀삭제 병합 ' + no + ' (' + (up.number || '') + ' ← ' + (down.number || '') + ')', hx: pos.x + 0.9, hy: pos.y + 0.9 });
+    }
+    state.changeLog.push({ type: 'delmanhole', ts: Date.now(), manholeId: mId, manholeNo: no, reason: reason,
+      text: '맨홀삭제(' + reason + ') ' + no, hx: pos.x, hy: pos.y - 1.7 });
+    updateProgress(); scheduleDraw(); saveSessionSoon(true);
+    return { merged: merged, conns: plan.conns.length };
+  }
+  function createNewPipe(aId, bId, opts) {
+    opts = opts || {};
+    var ma = findManhole(aId), mb = findManhole(bId);
+    if (!ma || !mb) return null;
+    var pa = getPos(ma), pb = getPos(mb);
+    var dirAB = opts.dir !== 'ba';
+    var pts = dirAB ? [{ x: pa.x, y: pa.y, b: 0 }, { x: pb.x, y: pb.y, b: 0 }] : [{ x: pb.x, y: pb.y, b: 0 }, { x: pa.x, y: pa.y, b: 0 }];
+    var len = polylineLen(pts);
+    var no = 'NEW-P' + String(state.nextNewPipeNum++).padStart(2, '0');
+    var year = String(opts.year || new Date().getFullYear());
+    var type = opts.type || 'HP';
+    var dia = String(opts.dia || '300');
+    var diaPrefix = opts.diaPrefix != null ? opts.diaPrefix : '%%c';
+    var specParts = [year, type, diaPrefix + dia, 'L' + fmtLen(len)];
+    var mid = pipeMidInfo(pts);
+    var net = state.pipeNet || {};
+    var st = net.stats || {};
+    var pipe = {
+      id: 'np' + Date.now().toString(36) + state.pipes.length, handle: '', kind: 'new',
+      layer: net.pipeLayer || '', color: st.pipeColor || 1, constWidth: st.pipeConstWidth || 0.4, closed: false,
+      pts: pts, origPts: null, number: no, numRef: null, origNumRef: null,
+      specRaw: specParts.join('/'), specRef: null, origSpecRef: null, specParts: specParts, specL: round2(len),
+      type: type, dia: dia, diaPrefix: diaPrefix, origType: type, origDia: dia, origSpecL: null, origSpecRaw: '',
+      len: len, origLen: 0, deleted: null, removed: false, splitSide: null, flowReversed: false, changes: ['신규 관로 추가'], flowSource: 'vertex', geoEngine: 'LWPOLYLINE'
+    };
+    pipe.numRef = { handle: '', layer: net.noLayer || '', rawText: no, text: no, x: mid.x, y: mid.y + 0.5, ax: mid.x, ay: mid.y + 0.5, ha: 1, va: 1, rot: mid.rotDeg, height: 1.0, wf: 0.75, style: 'GHS', color: 0 };
+    pipe.specRef = { handle: '', layer: net.specLayer || '', rawText: pipe.specRaw, text: pipe.specRaw, x: mid.x, y: mid.y - 0.6, ax: mid.x, ay: mid.y - 0.6, ha: 1, va: 1, rot: mid.rotDeg, height: 0.8, wf: 0.75, style: 'GHS', color: 1 };
+    state.pipes.push(pipe);
+    state.pipeById[pipe.id] = pipe;
+    state.changeLog.push({ type: 'newpipe', ts: Date.now(), pipeId: pipe.id, pipeNo: no,
+      text: '신규관로 ' + no + ' ' + type + ' Ø' + dia + ' L' + fmtLen(len), hx: mid.x, hy: mid.y + 1.0 });
+    updateProgress(); scheduleDraw(); saveSessionSoon(true);
+    return pipe;
+  }
+  function isPipeModified(p) {
+    if (p.kind !== 'orig') return true;
+    if (p.deleted || p.removed || p.flowReversed) return true;
+    if (p.origPts && !ptsEqual(p.pts, p.origPts)) return true;
+    if (p.changes && p.changes.length) return true;
+    return false;
+  }
+  function serializePipesDelta() {
+    var out = [];
+    for (var i = 0; i < state.pipes.length; i++) {
+      var p = state.pipes[i];
+      if (!isPipeModified(p)) continue;
+      out.push(JSON.parse(JSON.stringify({
+        id: p.id, handle: p.handle, kind: p.kind, layer: p.layer, color: p.color, constWidth: p.constWidth, closed: p.closed,
+        pts: p.pts, number: p.number, numRef: p.numRef, specRaw: p.specRaw, specRef: p.specRef, specParts: p.specParts,
+        specL: p.specL, len: p.len, type: p.type, dia: p.dia, diaPrefix: p.diaPrefix,
+        deleted: p.deleted, removed: p.removed, splitSide: p.splitSide, flowReversed: p.flowReversed, changes: p.changes,
+        origNumber: p.origNumber, origSpecRaw: p.origSpecRaw
+      })));
+    }
+    return out;
+  }
+  function applyPipesDelta(delta) {
+    if (!delta || !delta.length) return;
+    var byId = {};
+    for (var i = 0; i < state.pipes.length; i++) byId[state.pipes[i].id] = state.pipes[i];
+    delta.forEach(function (d) {
+      var base = byId[d.id];
+      if (base) {
+        var keys = ['handle','kind','layer','color','constWidth','closed','pts','number','numRef','specRaw','specRef','specParts','specL','len','type','dia','diaPrefix','deleted','removed','splitSide','flowReversed','changes','origNumber','origSpecRaw'];
+        for (var k = 0; k < keys.length; k++) if (d[keys[k]] !== undefined) base[keys[k]] = d[keys[k]];
+        if (d.kind !== 'orig' && base.origPts == null) base.origPts = null;
+      } else {
+        d.origPts = d.origPts || null; d.origNumRef = d.origNumRef || null; d.origSpecRef = d.origSpecRef || null;
+        d.origType = d.origType || d.type; d.origDia = d.origDia || d.dia; d.origSpecL = d.origSpecL != null ? d.origSpecL : null; d.origSpecRaw = d.origSpecRaw || '';
+        state.pipes.push(d);
+        state.pipeById[d.id] = d;
+      }
+    });
+  }
+
   /* ============ form <-> record ============ */
   var CIRC = ['1호', '2호', '3호', '4호', '5호'];
   var CIRC_SUB = { '1호': 'Ø900', '2호': 'Ø1200', '3호': 'Ø1500', '4호': 'Ø1800', '5호': 'Ø2100' };
@@ -486,12 +1118,20 @@
     return f;
   }
   function saveFormToRecord(m, form) {
+    var entries = null;
+    try { entries = getSheetEntries(m, form); } catch (e) { entries = []; }
+    var ins = entries.filter(function (e) { return e.role === 'in'; });
+    var outs = entries.filter(function (e) { return e.role === 'out'; });
+    var depths = {};
+    for (var k in form.depths) if (Object.prototype.hasOwnProperty.call(form.depths, k)) depths[k] = form.depths[k];
+    var manual = (form.manual || []).map(function (x) { return { key: x.key, role: x.role, depth: x.depth || '' }; });
     var rec = {
       mode: form.mode, no: form.no || '', material: form.material, materialCustom: form.materialCustom,
       lid: form.lid, lidCustom: form.lidCustom, innerType: form.innerType, innerLabel: form.innerLabel,
       specialD: form.specialD, actualW: form.actualW, actualH: form.actualH, otherLabel: form.otherLabel, note: form.note,
       ladder: form.ladder, invert: form.invert, fall: form.fall,
-      in1: form.in1, in2: form.in2, in3: form.in3, out: form.out,
+      in1: ins[0] ? ins[0].depth : '', in2: ins[1] ? ins[1].depth : '', in3: ins[2] ? ins[2].depth : '', out: outs[0] ? outs[0].depth : '',
+      depths: depths, manual: manual,
       abnormal: form.abnormal.slice(), water: form.water, blockReason: form.blockReason,
       updatedAt: Date.now()
     };
@@ -499,12 +1139,16 @@
     return rec;
   }
   function recordToForm(rec) {
+    var hasV2 = !!(rec.depths || rec.manual);
     return {
       mode: rec.mode, no: rec.no || '', material: rec.material || '', materialCustom: rec.materialCustom || '',
       lid: rec.lid || '', lidCustom: rec.lidCustom || '', innerType: rec.innerType || '', innerLabel: rec.innerLabel || '',
       specialD: rec.specialD || '', actualW: rec.actualW || '', actualH: rec.actualH || '', otherLabel: rec.otherLabel || '',
       note: rec.note || '', ladder: rec.ladder || '', invert: rec.invert || '', fall: rec.fall || '',
       in1: rec.in1 || '', in2: rec.in2 || '', in3: rec.in3 || '', out: rec.out || '',
+      depths: rec.depths ? Object.assign({}, rec.depths) : undefined,
+      manual: rec.manual ? rec.manual.map(function (x) { return { key: x.key, role: x.role, depth: x.depth || '' }; }) : undefined,
+      _hasV2Depths: hasV2,
       abnormal: (rec.abnormal || []).slice(), water: rec.water || '', blockReason: rec.blockReason || '',
       x: rec.x != null ? rec.x : null, y: rec.y != null ? rec.y : null
     };
@@ -542,7 +1186,7 @@
     }
     return out;
   }
-  function buildRecordText(no, f, depthFallbackOk) {
+  function buildRecordText(no, f, entries) {
     no = (no || '-').trim() || '-';
     if (f.mode === 'blocked') {
       var r = (f.blockReason || '').trim();
@@ -554,9 +1198,14 @@
     }
     var parts = [
       matText(f), lidText(f), innerText(f),
-      '사다리:' + (f.ladder || '-'), '인버트:' + (f.invert || '-'), '추락방지:' + (f.fall || '-'),
-      '유입1:' + fmtDepth(f.in1), '유출:' + fmtDepth(f.out), no, '유입2:' + fmtDepth(f.in2), '유입3:' + fmtDepth(f.in3)
+      '사다리:' + (f.ladder || '-'), '인버트:' + (f.invert || '-'), '추락방지:' + (f.fall || '-')
     ];
+    var toks;
+    if (entries && entries.length) toks = getDepthTokens(entries);
+    else if (entries) toks = ['유입1:-', '유출:-'];
+    else toks = ['유입1:' + fmtDepth(f.in1), '유출:' + fmtDepth(f.out), '유입2:' + fmtDepth(f.in2), '유입3:' + fmtDepth(f.in3)];
+    for (var i = 0; i < toks.length; i++) parts.push(toks[i]);
+    parts.push(no);
     var ab = collectAbnormal(f);
     if (ab.length) parts.push('이상:' + ab.join(','));
     if (f.note.trim()) parts.push('실측:' + f.note.trim());
@@ -619,6 +1268,12 @@
       banner.classList.remove('hidden'); banner.classList.add('mode-move');
       $('modeBannerText').textContent = '이동할 새 위치를 탭하세요 — 맨홀 ' + getNo(m);
       $('qaMove').classList.add('activeMove');
+    } else if (mode === 'newpipe-a') {
+      banner.classList.remove('hidden'); banner.classList.remove('mode-move');
+      $('modeBannerText').textContent = '신규 관로: 시작 맨홀 A를 탭하세요';
+    } else if (mode === 'newpipe-b') {
+      banner.classList.remove('hidden'); banner.classList.remove('mode-move');
+      $('modeBannerText').textContent = '신규 관로: 끝 맨홀 B를 탭하세요 (A: ' + (state.newPipeA ? getNo(findManhole(state.newPipeA)) : '') + ')';
     } else {
       banner.classList.add('hidden');
       $('btnAdd').classList.remove('active');
@@ -626,10 +1281,32 @@
     }
     scheduleDraw();
   }
+  function askSplitPipe(snap) {
+    var pipe = snap.pipe;
+    var label = pipe.number || pipe.id;
+    var nextNo = nextPipeNumber(label);
+    showConfirm('관로 분할', '이 관로(' + label + ')를 2개로 분할할까요?\n스냅 거리 ' + snap.dist.toFixed(2) + 'm · 상류 ' + label + ' / 하류 ' + nextNo, function () {
+      setMode('idle');
+      splitPipeAt(snap);
+    }, '관로 분할', function () {
+      var id = 'n' + Date.now().toString(36) + (state.nextNewNum);
+      var num = state.nextNewNum++;
+      var no = 'NEW-' + String(num).padStart(3, '0');
+      state.newManholes[id] = { id: id, no: no, x: snap.x, y: snap.y, origX: snap.x, origY: snap.y, isNew: true, dummy: false, gis: null, symName: pickAdjacentSymBlock(pipe) };
+      setMode('idle');
+      updateProgress();
+      openManholeSheet(id, true);
+      guardGhostClick(500);
+      toast('새 맨홀 추가: ' + no + ' (관로 분할 안 함)', 'good');
+    }, '그냥 맨홀 추가');
+    guardGhostClick(450);
+  }
   function handleTap(sx, sy) {
     if (!state.model) return;
     if (state.mode === 'add') {
       var w = s2w(sx, sy);
+      var snap = findNearestPipeSnap(w[0], w[1]);
+      if (snap) { askSplitPipe(snap); return; }
       var id = 'n' + Date.now().toString(36) + (state.nextNewNum);
       var num = state.nextNewNum++;
       var no = 'NEW-' + String(num).padStart(3, '0');
@@ -639,6 +1316,22 @@
       openManholeSheet(id, true);
       guardGhostClick(500);
       toast('새 맨홀 추가: ' + no + ' (금색)', 'good');
+      return;
+    }
+    if (state.mode === 'newpipe-a' || state.mode === 'newpipe-b') {
+      var hitNp = findManholeAt(sx, sy);
+      if (!hitNp) { toast('맨홀을 탭해 주세요', 'warn'); return; }
+      if (state.mode === 'newpipe-a') {
+        state.newPipeA = hitNp.id;
+        setMode('newpipe-b');
+        guardGhostClick(400);
+      } else {
+        if (hitNp.id === state.newPipeA) { toast('A와 다른 맨홀 B를 탭해 주세요', 'warn'); return; }
+        var aId = state.newPipeA;
+        setMode('idle');
+        openNewPipeModal(aId, hitNp.id);
+        guardGhostClick(450);
+      }
       return;
     }
     if (state.mode === 'move') {
@@ -655,7 +1348,10 @@
       return;
     }
     var hit = findManholeAt(sx, sy);
-    if (hit) { openManholeSheet(hit.id, false); guardGhostClick(500); }
+    if (hit) {
+      if (state.deletedManholes[hit.id]) { toast('삭제 표시된 맨홀입니다', 'warn'); return; }
+      openManholeSheet(hit.id, false); guardGhostClick(500);
+    }
   }
 
   /* ============ canvas gestures ============ */
@@ -821,12 +1517,16 @@
   function openManholeSheet(id, isNew) {
     var m = findManhole(id); if (!m) return;
     state.activeId = id;
+    state.focusPipeId = null;
     var rec = state.saved[id];
     var form = rec ? recordToForm(rec) : formFromManhole(m);
     if (rec && rec.no) form.no = rec.no;
     if (!form.no && (m.dummy || m.isNew)) form.no = '';
-    state.sheet = { id: id, form: form, dirty: false };
-    $('manholeSheet').classList.remove('hidden');
+    form._hydrated = false;
+    hydrateFormDepths(m, form);
+    state.sheet = { id: id, form: form, dirty: false, openEditor: null, delRow: null, delReason: '폐관', customType: null, customDia: null };
+    $('manholeSheet').querySelector('.sheet').classList.remove('peek');
+    $('manholeSheet').classList.remove('peek', 'hidden');
     renderSheetStatic();
     refreshSheet();
     scheduleDraw();
@@ -850,7 +1550,7 @@
     // bind values
     $('matCustom').value = f.materialCustom; $('lidCustom').value = f.lidCustom;
     $('specialD').value = f.specialD; $('actualW').value = f.actualW; $('actualH').value = f.actualH; $('otherLabel').value = f.otherLabel;
-    $('mhNote').value = f.note; $('dIn1').value = f.in1; $('dOut').value = f.out; $('dIn2').value = f.in2; $('dIn3').value = f.in3;
+    $('mhNote').value = f.note;
     $('waterVal').value = f.water; $('blockCustom').value = (BLOCK_REASONS.indexOf(f.blockReason) < 0 && UNCONF_REASONS.indexOf(f.blockReason) < 0) ? f.blockReason : '';
   }
   function buildMatChips() {
@@ -898,10 +1598,16 @@
       });
     });
   }
-  function refreshSheet() {
+  function refreshSheet(skipPipes) {
     if (!state.sheet) return;
     var m = findManhole(state.sheet.id);
     var f = state.sheet.form;
+    hydrateFormDepths(m, f);
+    var entries = getSheetEntries(m, f);
+    var insE = entries.filter(function (e) { return e.role === 'in'; });
+    var outsE = entries.filter(function (e) { return e.role === 'out'; });
+    f.in1 = insE[0] ? insE[0].depth : ''; f.in2 = insE[1] ? insE[1].depth : ''; f.in3 = insE[2] ? insE[2].depth : ''; f.out = outsE[0] ? outsE[0].depth : '';
+    if (!skipPipes || !$('pipeCards').firstChild) renderPipeCards();
     var no = (f.no && (m.dummy || m.isNew)) ? f.no : getNo(m);
     var st = m.isNew ? 'new' : (f.mode === 'blocked' ? 'blocked' : f.mode === 'unconfirmed' ? 'unconfirmed' : 'done');
     $('mhNo').textContent = no || '-';
@@ -964,12 +1670,15 @@
     $('waterWrap').classList.toggle('hidden', f.abnormal.indexOf('수위') < 0);
     qsa('#abChips .chip').forEach(function (b) { b.classList.toggle('on', f.abnormal.indexOf(b.getAttribute('data-val')) >= 0); });
 
-    // depth warning
+    // depth warning (v2 pipe entries)
     var warns = [];
-    var nums = {};
-    ['in1', 'out', 'in2', 'in3'].forEach(function (k) { var v = parseFloat(String(f[k]).replace(',', '.')); if (isFinite(v)) nums[k] = v; });
-    if (nums.in1 != null && nums.out != null && nums.out < nums.in1) warns.push('유출 깊이(' + nums.out + ')가 유입1(' + nums.in1 + ')보다 작습니다 — 역경사 확인');
-    ['in1', 'out', 'in2', 'in3'].forEach(function (k) { if (nums[k] != null && nums[k] > 10) warns.push(({ in1: '유입1', out: '유출', in2: '유입2', in3: '유입3' })[k] + ' 값 ' + nums[k] + 'm > 10m — 소수점 누락 확인 (예: 15.3 → 1.53)'); });
+    var inNums = [], outNums = [];
+    insE.forEach(function (e, i) { var v = parseFloat(String(e.depth).replace(',', '.')); if (isFinite(v)) { inNums.push(v); if (v > 10) warns.push('유입' + (i + 1) + ' 값 ' + v + 'm > 10m — 소수점 누락 확인 (예: 15.3 → 1.53)'); } });
+    outsE.forEach(function (e, i) { var v = parseFloat(String(e.depth).replace(',', '.')); if (isFinite(v)) { outNums.push(v); if (v > 10) warns.push((outsE.length > 1 ? '유출' + (i + 1) : '유출') + ' 값 ' + v + 'm > 10m — 소수점 누락 확인 (예: 15.3 → 1.53)'); } });
+    if (inNums.length && outNums.length) {
+      var maxIn = Math.max.apply(null, inNums), minOut = Math.min.apply(null, outNums);
+      if (minOut < maxIn) warns.push('유출 깊이(' + minOut + ')가 유입(' + maxIn + ')보다 작습니다 — 역경사 확인');
+    }
     var dw = $('depthWarn');
     if (warns.length) { dw.textContent = '⚠ ' + warns.join(' / '); dw.classList.remove('hidden'); } else dw.classList.add('hidden');
 
@@ -992,16 +1701,20 @@
     });
 
     // preview
-    var pv = buildRecordText(no || '-', f);
+    var pv = buildRecordText(no || '-', f, entries);
     $('pvText').textContent = pv;
     $('pvLayerName').textContent = state.settings.layerName;
     var meta = [];
     meta.push('레이어 ' + state.settings.layerName + ' · 높이 ' + state.settings.textHeight);
     if (f.mode === 'done' && state.settings.depthText) {
       var dmeta = [];
-      if (parseFloat(f.out) > 0) dmeta.push('HT_시점깊이값 (' + String(f.out).trim() + ')');
-      if (parseFloat(f.in1) > 0) dmeta.push('HT_종점깊이값 (' + String(f.in1).trim() + ')');
-      if (dmeta.length) meta.push('깊이 텍스트: ' + dmeta.join(' · '));
+      entries.forEach(function (en) {
+        var v = String(en.depth == null ? '' : en.depth).trim();
+        if (!(parseFloat(v) > 0)) return;
+        var lbl = en.badge + (en.role === 'in' ? '유입' : '유출') + (en.kind === 'pipe' ? '/' + en.pipeNo : '');
+        dmeta.push(lbl + ' ' + (en.role === 'in' ? 'HT_종점깊이값' : 'HT_시점깊이값') + '(' + v + ')');
+      });
+      if (dmeta.length) meta.push('깊이 텍스트(관로방향 배치): ' + dmeta.join(' · '));
     }
     $('pvMeta').textContent = meta.join(' | ');
 
@@ -1030,7 +1743,7 @@
     ['ladder', 'invert', 'fall'].forEach(function (k) {
       qsa('.ynBtns[data-key="' + k + '"] button').forEach(function (b) { b.classList.toggle('changed', !!chKeys[k] && b.classList.contains('on')); });
     });
-    $('dOut').classList.toggle('changed', !!chKeys.depth);
+    qsa('#pipeCards .pipeCard.out .pDepth').forEach(function (inp) { inp.classList.toggle('changed', !!chKeys.depth); });
     markChips('#abChips .chip', chKeys.abnormal);
     $('blockPanel').classList.toggle('changed', !!chKeys.mode);
     var badge = $('gisChangeBadge');
@@ -1048,11 +1761,25 @@
     $('actualH').addEventListener('input', function () { form().actualH = this.value; state.sheet.dirty = true; refreshSheet(); });
     $('otherLabel').addEventListener('input', function () { form().otherLabel = this.value; state.sheet.dirty = true; refreshSheet(); });
     $('mhNote').addEventListener('input', function () { form().note = this.value; state.sheet.dirty = true; refreshSheet(); });
-    $('dIn1').addEventListener('input', function () { form().in1 = this.value; state.sheet.dirty = true; refreshSheet(); });
-    $('dOut').addEventListener('input', function () { form().out = this.value; state.sheet.dirty = true; refreshSheet(); });
-    $('dIn2').addEventListener('input', function () { form().in2 = this.value; state.sheet.dirty = true; refreshSheet(); });
-    $('dIn3').addEventListener('input', function () { form().in3 = this.value; state.sheet.dirty = true; refreshSheet(); });
     $('waterVal').addEventListener('input', function () { form().water = this.value; state.sheet.dirty = true; refreshSheet(); });
+
+    // v2 pipe cards (delegated)
+    var pc = $('pipeCards');
+    pc.addEventListener('click', onPipeCardsClick);
+    pc.addEventListener('input', onPipeCardsInput);
+    pc.addEventListener('change', onPipeCardsChange);
+    pc.addEventListener('focusin', onPipeCardsFocusIn);
+    $('btnAddManualPipe').addEventListener('click', function () {
+      if (!state.sheet) return;
+      var f = form(); ensureFormArrays(f);
+      f.manual.push({ key: newManualKey(), role: 'in', depth: '' });
+      state.sheet.dirty = true; refreshSheet();
+    });
+    $('btnNewPipe').addEventListener('click', startNewPipeMode);
+    $('btnDeleteManhole').addEventListener('click', openDeleteManholeModal);
+    $('btnConfirmDeleteManhole').addEventListener('click', confirmDeleteManhole);
+    var sheetHandle = $('manholeSheet').querySelector('.sheetHandle');
+    if (sheetHandle) sheetHandle.addEventListener('click', function () { var pk = $('manholeSheet').querySelector('.sheet').classList.toggle('peek'); $('manholeSheet').classList.toggle('peek', pk); scheduleDraw(); });
     $('blockCustom').addEventListener('input', function () {
       var f = form(); var v = this.value.trim();
       var presets = f.mode === 'unconfirmed' ? UNCONF_REASONS : BLOCK_REASONS;
@@ -1152,15 +1879,13 @@
   }
   function tryCloseSheet() {
     if (state.sheet && state.sheet.dirty) {
-      var s = state.sheet;
       showConfirm('저장하지 않고 닫을까요?', '변경한 내용이 저장되지 않습니다.', function () {
         $('manholeSheet').classList.add('hidden');
-        state.sheet = null; state.activeId = null; scheduleDraw();
-      }, '저장 안 함');
-      $('confirmNo').textContent = '계속 편집';
+        state.sheet = null; state.activeId = null; state.focusPipeId = null; scheduleDraw();
+      }, '저장 안 함', null, '계속 편집');
     } else {
       $('manholeSheet').classList.add('hidden');
-      state.sheet = null; state.activeId = null; scheduleDraw();
+      state.sheet = null; state.activeId = null; state.focusPipeId = null; scheduleDraw();
     }
   }
   function saveSheet() {
@@ -1171,6 +1896,10 @@
     if (f.mode === 'blocked' && !(f.blockReason || '').trim()) { toast('개폐불가 사유를 선택해 주세요', 'warn'); return; }
     if (f.mode === 'unconfirmed' && !(f.blockReason || '').trim()) f.blockReason = '맨홀확인불가';
     if (f.mode === 'done' && f.innerType === '사각' && f.innerLabel === '특5호' && !f.specialD.trim()) { /* allowed */ }
+    // v2: moving a manhole moves connected pipe endpoints & recalculates pipe L
+    var oldPos = getPos(m);
+    var newPos = (f.x != null && f.y != null) ? { x: f.x, y: f.y } : oldPos;
+    if (dist(oldPos, newPos) > 0.01) applyManholeMove(m, oldPos, newPos);
     var rec = saveFormToRecord(m, f);
     state.saved[s.id] = rec;
     if (m.isNew) { if (f.no) m.no = f.no; }
@@ -1181,7 +1910,7 @@
         ladder: f.ladder, invert: f.invert, fall: f.fall
       };
     }
-    state.sheet = null; state.activeId = null;
+    state.sheet = null; state.activeId = null; state.focusPipeId = null;
     $('manholeSheet').classList.add('hidden');
     updateProgress(); scheduleDraw(); saveSessionSoon(true);
     toast('저장됨 — 맨홀 ' + getNo(m), 'good');
@@ -1199,6 +1928,336 @@
       if (blob) return blob;
     } catch (e) { /* fallback */ }
     return file;
+  }
+
+  /* ============ v2: dynamic pipe cards & modals ============ */
+  var PIPE_TYPES = ['HP', 'CP', 'PE', 'PVC', 'DCIP', 'FRP', '직접입력'];
+  var PIPE_DIAS = ['200', '250', '300', '400', '450', '500', '600', '700', '800', '900', '1000', '직접입력'];
+  function applyFocusClass() {
+    qsa('#pipeCards .pipeCard').forEach(function (c) { c.classList.toggle('focused', c.getAttribute('data-pipe') === state.focusPipeId); });
+  }
+  function roleLabel(en) {
+    return (en.role === 'in' ? '유입' : '유출') + (en.side ? '(' + en.side + '쪽)' : '') + (en.clock ? ' · ' + en.clock : '');
+  }
+  function pipeEditorHtml(pipe) {
+    var pid = escHtml(pipe.id);
+    var showTypeCustom = state.sheet && state.sheet.customType === pipe.id;
+    var curType = showTypeCustom ? '직접입력' : (PIPE_TYPES.indexOf(pipe.type) >= 0 ? pipe.type : '직접입력');
+    var showDiaCustom = state.sheet && state.sheet.customDia === pipe.id;
+    var curDia = showDiaCustom ? '직접입력' : (PIPE_DIAS.indexOf(String(pipe.dia)) >= 0 ? String(pipe.dia) : '직접입력');
+    var html = '<div class="pipeEditor" data-editor="' + pid + '">';
+    html += '<div class="peLabel">관종</div><div class="chipRow">' +
+      PIPE_TYPES.map(function (v) { return '<button class="chip' + (v === curType ? ' on' : '') + '" data-ptype="' + v + '" data-pipeid="' + pid + '">' + v + '</button>'; }).join('') + '</div>';
+    if (curType === '직접입력') html += '<input type="text" class="peTypeCustom" data-type-custom="' + pid + '" value="' + escHtml(PIPE_TYPES.indexOf(pipe.type) >= 0 ? '' : pipe.type) + '" placeholder="관종 직접입력 (예: DCIP)" autocomplete="off">';
+    html += '<div class="peLabel">관경 (mm)</div><div class="chipRow">' +
+      PIPE_DIAS.map(function (v) { return '<button class="chip' + (v === curDia ? ' on' : '') + '" data-pdia="' + v + '" data-pipeid="' + pid + '">' + v + '</button>'; }).join('') + '</div>';
+    if (curDia === '직접입력') html += '<input type="text" inputmode="numeric" class="peDiaCustom" data-dia-custom="' + pid + '" value="' + escHtml(PIPE_DIAS.indexOf(String(pipe.dia)) >= 0 ? '' : pipe.dia) + '" placeholder="관경 직접입력 (예: 350)" autocomplete="off">';
+    html += '<div class="setNote">바뀐 항목만 _수정본.dxf의 원본 제원 TEXT에서 치환되고 빨간색(ACI 1)으로 표시됩니다.</div>';
+    html += '</div>';
+    return html;
+  }
+  function pipeCardHtml(en, f) {
+    var pipe = en.pipe;
+    var pid = escHtml(pipe.id);
+    var focused = state.focusPipeId === pipe.id;
+    var openEd = state.sheet.openEditor === pipe.id;
+    var delOpen = state.sheet.delRow === pipe.id;
+    var newSpec = buildPipeSpecText(pipe);
+    var specMod = !!(pipe.origSpecRaw && newSpec !== pipe.origSpecRaw);
+    var depthVal = escHtml(en.depth == null ? '' : en.depth);
+    var html = '<div class="pipeCard ' + en.role + (focused ? ' focused' : '') + '" data-pipe="' + pid + '">';
+    html += '<div class="pipeTop" data-focus="' + pid + '">' +
+      '<span class="pBadge ' + en.role + '">' + en.badge + '</span>' +
+      '<span class="pRole">' + roleLabel(en) + '</span>' +
+      '<span class="pNo">' + escHtml(pipe.number || '(번호없음)') + '</span>' +
+      '<button class="pFlip" data-flip="' + pid + '">유입↔유출</button></div>';
+    html += '<div class="pipeMid"><span class="pSpec' + (specMod ? ' modified' : '') + '">' + escHtml(pipeSpecSummary(pipe)) + '</span>' +
+      (specMod ? '<span class="pFlag red">제원수정</span>' : '') +
+      (pipe.flowReversed ? '<span class="pFlag">흐름반전</span>' : '') +
+      (en.side ? '<span class="pFlag">분할 ' + en.side + '쪽</span>' : '') + '</div>';
+    html += '<div class="pipeCtrl">' +
+      '<label class="pDepthLbl">' + (en.role === 'in' ? '유입깊이 (종점·m)' : '유출깊이 (시점·m)') +
+      '<input class="pDepth" type="text" inputmode="decimal" placeholder="-" data-depth="' + pid + '" value="' + depthVal + '"></label>' +
+      '<div class="pipeBtnCol">' +
+      '<button class="pBtn" data-edit="' + pid + '">' + (openEd ? '닫기' : '관종·관경') + '</button>' +
+      '<button class="pBtn warn" data-reverse="' + pid + '">흐름 반전</button>' +
+      '<button class="pBtn red" data-delete="' + pid + '">관로 삭제</button>' +
+      '</div></div>';
+    if (openEd) html += pipeEditorHtml(pipe);
+    if (delOpen) {
+      var curR = state.sheet.delReason || '폐관';
+      html += '<div class="pDelRow"><div class="peLabel">삭제 사유 — 원본 관로는 지우지 않고 _HT_삭제표시 레이어에 빨간표시</div><div class="chipRow">' +
+        ['폐관', '미존재', '기타'].map(function (r) { return '<button class="chip' + (r === curR ? ' on' : '') + '" data-delreason="' + r + '">' + r + '</button>'; }).join('') +
+        '</div><div class="peActions"><button class="miniBtn" data-delcancel="1">취소</button><button class="pBtn red" data-delconfirm="' + pid + '">삭제 표시</button></div></div>';
+    }
+    html += '</div>';
+    return html;
+  }
+  function manualCardHtml(en) {
+    var id = escHtml(en.key);
+    return '<div class="pipeCard manualCard ' + en.role + '" data-manual="' + id + '">' +
+      '<div class="pipeTop"><span class="pBadge ' + en.role + '">' + en.badge + '</span>' +
+      '<span class="pRole">' + (en.role === 'in' ? '유입' : '유출') + ' (수동)</span>' +
+      '<span class="pNo">수동 입력</span>' +
+      '<button class="pFlip" data-mflip="' + id + '">유입↔유출</button></div>' +
+      '<div class="pipeCtrl"><label class="pDepthLbl">' + (en.role === 'in' ? '유입깊이 (m)' : '유출깊이 (m)') +
+      '<input class="pDepth" type="text" inputmode="decimal" placeholder="-" data-mdepth="' + id + '" value="' + escHtml(en.depth == null ? '' : en.depth) + '"></label>' +
+      '<div class="pipeBtnCol"><button class="pBtn red" data-mdel="' + id + '">빼기</button></div></div></div>';
+  }
+  function renderPipeCards() {
+    if (!state.sheet) return;
+    var m = findManhole(state.sheet.id), f = state.sheet.form;
+    hydrateFormDepths(m, f);
+    var entries = getSheetEntries(m, f);
+    var inCount = 0, outCount = 0;
+    entries.forEach(function (e) { if (e.role === 'in') inCount++; else outCount++; });
+    $('pipeCountLbl').textContent = entries.length ? ('유입 ' + inCount + ' · 유출 ' + outCount) : '(연결 없음)';
+    var html = '';
+    if (!entries.length) html = '<div class="emptyPipes">연결된 관로가 없습니다. [+ 관로 추가]로 수동 입력하거나 [+ 신규 관로]로 관로를 그리세요.</div>';
+    entries.forEach(function (en) { html += (en.kind === 'pipe') ? pipeCardHtml(en, f) : manualCardHtml(en); });
+    $('pipeCards').innerHTML = html;
+  }
+  function toggleFocusPipe(id) {
+    state.focusPipeId = state.focusPipeId === id ? null : id;
+    applyFocusClass();
+    var sh = $('manholeSheet').querySelector('.sheet');
+    if (sh && state.focusPipeId) { sh.classList.add('peek'); $('manholeSheet').classList.add('peek'); }
+    scheduleDraw();
+    if (state.focusPipeId) startPulse();
+  }
+  function flipPipeFromCard(id) {
+    var pipe = getPipeById(id);
+    if (!pipe) return;
+    reversePipeFlow(id, { note: '유입↔유출 전환' });
+    if (state.sheet) { state.sheet.dirty = true; refreshSheet(); }
+    toast('유입↔유출 전환 — ' + (pipe.number || pipe.id), 'good', 1800);
+  }
+  function flipManualEntry(key) {
+    if (!state.sheet) return;
+    var mans = state.sheet.form.manual || [];
+    for (var i = 0; i < mans.length; i++) if (mans[i].key === key) { mans[i].role = mans[i].role === 'out' ? 'in' : 'out'; break; }
+    state.sheet.dirty = true; refreshSheet();
+  }
+  function removeManualEntry(key) {
+    if (!state.sheet) return;
+    state.sheet.form.manual = (state.sheet.form.manual || []).filter(function (x) { return x.key !== key; });
+    state.sheet.dirty = true; refreshSheet();
+  }
+  function applyPipeTypeChip(val) {
+    if (!state.sheet || !state.sheet.openEditor) return;
+    var pipe = getPipeById(state.sheet.openEditor);
+    if (!pipe) return;
+    if (val === '직접입력') { state.sheet.customType = pipe.id; renderPipeCards(); return; }
+    state.sheet.customType = null;
+    applyPipeSpec(pipe, 'type', val);
+    state.sheet.dirty = true; refreshSheet();
+  }
+  function applyPipeDiaChip(val) {
+    if (!state.sheet || !state.sheet.openEditor) return;
+    var pipe = getPipeById(state.sheet.openEditor);
+    if (!pipe) return;
+    if (val === '직접입력') { state.sheet.customDia = pipe.id; renderPipeCards(); return; }
+    state.sheet.customDia = null;
+    applyPipeSpec(pipe, 'dia', val);
+    state.sheet.dirty = true; refreshSheet();
+  }
+  function onPipeCardsClick(ev) {
+    if (!state.sheet) return;
+    var t = ev.target;
+    var cl = function (sel) { return t && t.closest ? t.closest(sel) : null; };
+    var el;
+    if ((el = cl('[data-flip]'))) { ev.stopPropagation(); flipPipeFromCard(el.getAttribute('data-flip')); return; }
+    if ((el = cl('[data-mflip]'))) { ev.stopPropagation(); flipManualEntry(el.getAttribute('data-mflip')); return; }
+    if ((el = cl('[data-edit]'))) {
+      ev.stopPropagation();
+      var id = el.getAttribute('data-edit');
+      state.sheet.openEditor = state.sheet.openEditor === id ? null : id;
+      state.sheet.delRow = null; renderPipeCards(); return;
+    }
+    if ((el = cl('[data-reverse]'))) {
+      ev.stopPropagation();
+      var rid = el.getAttribute('data-reverse');
+      var rp = getPipeById(rid);
+      reversePipeFlow(rid, { note: '흐름 반전' });
+      state.sheet.dirty = true; refreshSheet();
+      toast('흐름 방향 반전 — ' + (rp ? (rp.number || rp.id) : ''), 'good', 1800); return;
+    }
+    if ((el = cl('[data-delete]'))) {
+      ev.stopPropagation();
+      var did = el.getAttribute('data-delete');
+      state.sheet.delRow = state.sheet.delRow === did ? null : did;
+      state.sheet.delReason = state.sheet.delReason || '폐관';
+      renderPipeCards(); return;
+    }
+    if ((el = cl('[data-delreason]'))) { ev.stopPropagation(); state.sheet.delReason = el.getAttribute('data-delreason'); renderPipeCards(); return; }
+    if ((el = cl('[data-delcancel]'))) { ev.stopPropagation(); state.sheet.delRow = null; renderPipeCards(); return; }
+    if ((el = cl('[data-delconfirm]'))) {
+      ev.stopPropagation();
+      var pid = el.getAttribute('data-delconfirm');
+      var pipe = getPipeById(pid);
+      var reason = state.sheet.delReason || '폐관';
+      markPipeDeleted(pid, reason);
+      state.sheet.delRow = null; state.sheet.openEditor = null; state.sheet.dirty = true;
+      refreshSheet();
+      toast('관로 삭제 표시: ' + (pipe ? (pipe.number || pipe.id) : '') + ' (' + reason + ') — _HT_삭제표시 레이어', 'good', 3000);
+      return;
+    }
+    if ((el = cl('[data-ptype]'))) { ev.stopPropagation(); applyPipeTypeChip(el.getAttribute('data-ptype')); return; }
+    if ((el = cl('[data-pdia]'))) { ev.stopPropagation(); applyPipeDiaChip(el.getAttribute('data-pdia')); return; }
+    if ((el = cl('[data-mdel]'))) { ev.stopPropagation(); removeManualEntry(el.getAttribute('data-mdel')); return; }
+    if ((el = cl('[data-focus]'))) { ev.stopPropagation(); toggleFocusPipe(el.getAttribute('data-focus')); return; }
+  }
+  function onPipeCardsInput(ev) {
+    if (!state.sheet) return;
+    var t = ev.target;
+    if (!t || !t.getAttribute) return;
+    var mkey = t.getAttribute('data-mdepth');
+    if (mkey) {
+      var mans = state.sheet.form.manual || [];
+      for (var i = 0; i < mans.length; i++) if (mans[i].key === mkey) mans[i].depth = t.value;
+      state.sheet.dirty = true; refreshSheet(true); return;
+    }
+    var pkey = t.getAttribute('data-depth');
+    if (pkey) {
+      state.sheet.form.depths[pkey] = t.value;
+      state.sheet.dirty = true; refreshSheet(true); return;
+    }
+  }
+  function onPipeCardsChange(ev) {
+    if (!state.sheet) return;
+    var t = ev.target;
+    if (!t || !t.getAttribute) return;
+    var pid = t.getAttribute('data-type-custom');
+    if (pid) {
+      var p = getPipeById(pid);
+      if (p) { var v = t.value.trim(); if (v) { applyPipeSpec(p, 'type', v); state.sheet.customType = null; state.sheet.dirty = true; refreshSheet(); } }
+      return;
+    }
+    var pid2 = t.getAttribute('data-dia-custom');
+    if (pid2) {
+      var p2 = getPipeById(pid2);
+      if (p2) { var v2 = t.value.trim(); if (v2) { applyPipeSpec(p2, 'dia', v2); state.sheet.customDia = null; state.sheet.dirty = true; refreshSheet(); } }
+      return;
+    }
+  }
+  function onPipeCardsFocusIn(ev) {
+    if (!state.sheet) return;
+    var t = ev.target;
+    if (!t || !t.getAttribute) return;
+    var pid = t.getAttribute('data-depth');
+    if (pid) {
+      state.focusPipeId = pid;
+      applyFocusClass();
+      startPulse();
+      scheduleDraw();
+    }
+  }
+
+  /* ---- new pipe flow ---- */
+  function startNewPipeMode() {
+    if (!state.sheet) return;
+    state.newPipeOriginId = state.sheet.id;
+    state.newPipeA = null;
+    $('manholeSheet').classList.add('hidden');
+    setMode('newpipe-a');
+    toast('신규 관로: 도면에서 시작 맨홀 A를 탭하세요', '', 2600);
+  }
+  function reopenSheetAfterPipeMode() {
+    if (state.sheet) {
+      if (state.activeId) { $('manholeSheet').classList.remove('hidden'); state.sheet.dirty = true; refreshSheet(); }
+    } else if (state.newPipeOriginId && findManhole(state.newPipeOriginId)) {
+      openManholeSheet(state.newPipeOriginId, false);
+    }
+  }
+  function openNewPipeModal(aId, bId) {
+    var ma = findManhole(aId), mb = findManhole(bId);
+    if (!ma || !mb) return;
+    state.np = { aId: aId, bId: bId, type: 'HP', dia: '300', dir: 'ab' };
+    var pa = getPos(ma), pb = getPos(mb);
+    $('newPipeEnds').textContent = 'A: 맨홀 ' + getNo(ma) + '  →  B: 맨홀 ' + getNo(mb) + ' · 길이 ' + fmtLen(Math.hypot(pb.x - pa.x, pb.y - pa.y)) + 'm';
+    renderNewPipeModal();
+    $('newPipeModal').classList.remove('hidden');
+  }
+  function renderNewPipeModal() {
+    var np = state.np;
+    if (!np) return;
+    var typeSel = PIPE_TYPES.indexOf(np.type) >= 0 ? np.type : '직접입력';
+    var diaSel = PIPE_DIAS.indexOf(String(np.dia)) >= 0 ? String(np.dia) : '직접입력';
+    $('npTypeChips').innerHTML = PIPE_TYPES.map(function (v) { return '<button class="chip' + (v === typeSel ? ' on' : '') + '" data-np-type="' + v + '">' + v + '</button>'; }).join('');
+    $('npDiaChips').innerHTML = PIPE_DIAS.map(function (v) { return '<button class="chip' + (v === diaSel ? ' on' : '') + '" data-np-dia="' + v + '">' + v + '</button>'; }).join('');
+    $('npTypeCustomWrap').classList.toggle('hidden', typeSel !== '직접입력');
+    $('npDiaCustomWrap').classList.toggle('hidden', diaSel !== '직접입력');
+    $('npTypeCustom').value = typeSel === '직접입력' ? (np.type || '') : '';
+    $('npDiaCustom').value = diaSel === '직접입력' ? (np.dia || '') : '';
+    qsa('#npDirSeg button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-dir') === np.dir); });
+    qsa('#npTypeChips .chip').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-np-type'); state.np.type = (v === '직접입력') ? '' : v; renderNewPipeModal(); }); });
+    qsa('#npDiaChips .chip').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-np-dia'); state.np.dia = (v === '직접입력') ? '' : v; renderNewPipeModal(); }); });
+    qsa('#npDirSeg button').forEach(function (b) { b.addEventListener('click', function () { state.np.dir = b.getAttribute('data-dir'); renderNewPipeModal(); }); });
+    $('npPreview').textContent = '관로번호 NEW-P' + String(state.nextNewPipeNum).padStart(2, '0') + ' · 제원 ' + (np.type || '?') + ' · Ø' + (np.dia || '?') + ' · 길이 자동 계산';
+  }
+  function createNewPipeFromModal() {
+    var np = state.np;
+    if (!np) return;
+    var type = String(np.type || '').trim(), dia = String(np.dia == null ? '' : np.dia).trim();
+    if (!type) { toast('관종을 선택하거나 입력해 주세요', 'warn'); return; }
+    if (!dia) { toast('관경을 선택하거나 입력해 주세요', 'warn'); return; }
+    var pipe = createNewPipe(np.aId, np.bId, { type: type, dia: dia, dir: np.dir });
+    $('newPipeModal').classList.add('hidden');
+    state.np = null;
+    if (pipe) {
+      toast('신규 관로 추가: ' + pipe.number + ' (' + type + ' Ø' + dia + ' · L' + fmtLen(pipe.len) + 'm)', 'good', 3000);
+      reopenSheetAfterPipeMode();
+    }
+  }
+
+  /* ---- manhole delete flow ---- */
+  function openDeleteManholeModal() {
+    if (!state.sheet) return;
+    var m = findManhole(state.sheet.id);
+    if (!m) return;
+    var dp = getManholeDeletePlan(m);
+    state.delMh = { id: m.id, reason: '멸실' };
+    var msg = '맨홀 ' + getNo(m) + '을(를) 삭제 표시합니다. (원본은 지우지 않고 _HT_삭제표시 레이어에 X·라벨 표시)';
+    if (dp.mergeable) msg += '\n연결 관로 2개(유입 1 + 유출 1)를 하나로 합칠 수 있습니다.';
+    else if (dp.conns.length) msg += '\n연결 관로 ' + dp.conns.length + '개 — 자동 병합하지 않습니다(수동 확인 필요).';
+    $('delMhMsg').textContent = msg;
+    renderDelMhReasons();
+    $('deleteManholeModal').classList.remove('hidden');
+  }
+  function renderDelMhReasons() {
+    var rs = ['멸실', '오도면', '폐쇄'];
+    $('delMhReasonChips').innerHTML = rs.map(function (r) { return '<button class="chip' + (state.delMh.reason === r ? ' on' : '') + '" data-delres="' + r + '">' + r + '</button>'; }).join('');
+    qsa('#delMhReasonChips .chip').forEach(function (b) { b.addEventListener('click', function () { state.delMh.reason = b.getAttribute('data-delres'); renderDelMhReasons(); }); });
+  }
+  function closeSheetForce() {
+    $('manholeSheet').classList.add('hidden');
+    state.sheet = null; state.activeId = null; state.focusPipeId = null;
+    updateProgress(); scheduleDraw(); saveSessionSoon(true);
+  }
+  function confirmDeleteManhole() {
+    if (!state.delMh) return;
+    var m = findManhole(state.delMh.id);
+    if (!m) return;
+    var reason = state.delMh.reason || '멸실';
+    $('deleteManholeModal').classList.add('hidden');
+    var dp = getManholeDeletePlan(m);
+    if (dp.mergeable) {
+      var upNo = dp.inConn.pipe.number || '상류', downNo = dp.outConn.pipe.number || '하류';
+      showConfirm('연결 관로 합치기', '맨홀 ' + getNo(m) + '에 연결된 관로 2개를 1개로 합칠까요?\n(' + upNo + ' + ' + downNo + ' → ' + upNo + ', L 자동 재계산)', function () {
+        deleteManhole(m.id, reason, true);
+        closeSheetForce();
+        toast('맨홀 삭제 + 관로 병합 완료 — _HT_삭제표시·_HT_변경이력 기록', 'good', 3400);
+      }, '합치고 삭제', function () {
+        deleteManhole(m.id, reason, false);
+        closeSheetForce();
+        toast('맨홀 삭제 표시만 함 — 연결 관로 ' + dp.conns.length + '개는 그대로 둠(수동 확인)', 'warn', 3800);
+      }, '병합 안 함');
+    } else {
+      deleteManhole(m.id, reason, false);
+      closeSheetForce();
+      if (dp.conns.length) toast('맨홀 삭제 표시 완료 — 연결 관로 ' + dp.conns.length + '개는 수정하지 않았습니다', 'warn', 3800);
+      else toast('맨홀 삭제 표시 완료 (' + reason + ')', 'good');
+    }
   }
 
   /* ============ Progress / stats sheet ============ */
@@ -1278,41 +2337,182 @@
   }
   function baseName() { return (state.fileName || '도면').replace(/\.dxf$/i, ''); }
 
-  /* ============ Export DXF / CSV ============ */
-  function buildExportRecords() {
-    var recs = [];
+  /* ============ Export DXF / CSV (v2) ============ */
+  function addTextRefPatch(plan, ref, origRef, newRaw, color) {
+    if (!ref || !ref.handle || !origRef) return;
+    var op = { handle: ref.handle };
+    var changed = false;
+    if (newRaw != null && newRaw !== origRef.rawText) { op.text = newRaw; changed = true; }
+    var oax = (origRef.ha || origRef.va) ? origRef.ax : origRef.x, oay = (origRef.ha || origRef.va) ? origRef.ay : origRef.y;
+    var nax = (ref.ha || ref.va) ? ref.ax : ref.x, nay = (ref.ha || ref.va) ? ref.ay : ref.y;
+    if (Math.hypot(nax - oax, nay - oay) > 0.02) { op.ax = nax; op.ay = nay; changed = true; }
+    if (Math.abs((ref.rot || 0) - (origRef.rot || 0)) > 0.05) { op.rot = ref.rot; changed = true; }
+    if (changed || color) {
+      if (color) op.color = color;
+      plan.patches.push(op);
+    }
+  }
+  function textRefToRecord(ref, text, color) {
+    return { layer: ref.layer, x: ref.x, y: ref.y, ax: ref.ax, ay: ref.ay, ha: ref.ha || 0, va: ref.va || 0, rot: ref.rot || 0,
+      text: text, height: ref.height || 1, color: color || 0, wf: ref.wf || 1, style: ref.style || 'Standard' };
+  }
+  function buildExportPlan() {
     var s = state.settings;
+    var recs = [];
+    var hist = s.histLayer || '_HT_변경이력';
+    var del = s.delLayer || '_HT_삭제표시';
+    var plan = { patches: [], deletes: [], newLines: [], newPolylines: [], newInserts: [], layerColors: {}, layerLinetypes: {} };
+    plan.layerColors[hist] = 6;
+    plan.layerColors[del] = 1;
+    plan.layerColors[s.layerName || '_HT_맨홀조사'] = s.textColor || 84;
+    var lts = (state.model && state.model.linetypes) || [];
+    var dashLt = null;
+    ['L_DIR', 'DASHED', 'HIDDEN', '5M5'].forEach(function (n) { if (!dashLt && lts.indexOf(n) >= 0) dashLt = n; });
+    if (dashLt) plan.layerLinetypes[del] = dashLt;
+    function addLine(layer, x1, y1, x2, y2, color) { plan.newLines.push({ layer: layer, x1: x1, y1: y1, x2: x2, y2: y2, color: color }); }
+    function addX(layer, x, y, size, color) {
+      addLine(layer, x - size, y - size, x + size, y + size, color);
+      addLine(layer, x - size, y + size, x + size, y - size, color);
+    }
+    function addRec(layer, x, y, text, height, color, rot, extra) {
+      var r = { layer: layer, x: x, y: y, text: text, height: height, color: color, rot: rot || 0, wf: 1 };
+      if (extra) for (var k in extra) r[k] = extra[k];
+      recs.push(r);
+    }
+    var off = Math.max(0.5, (s.depthHeight || 1) * 1.6);
+
+    /* ---- manholes: records, depth texts, move patches/history, new manhole symbols ---- */
     var ms = allManholes();
-    var off = s.depthHeight * 1.6;
     ms.forEach(function (m) {
+      if (state.deletedManholes[m.id]) return;
       var sv = state.saved[m.id];
+      var pos = getPos(m), bp = basePos(m);
+      var no = getNo(m);
+      var moved = dist(pos, bp) > 0.01;
+      if (moved) {
+        var dx = pos.x - bp.x, dy = pos.y - bp.y;
+        if (m.symHandle) plan.patches.push({ handle: m.symHandle, dx: dx, dy: dy });
+        if (m.noHandle) plan.patches.push({ handle: m.noHandle, dx: dx, dy: dy });
+        addLine(hist, bp.x, bp.y, pos.x, pos.y, 6);
+        var dlen = dist(pos, bp) || 1, ux = (pos.x - bp.x) / dlen, uy = (pos.y - bp.y) / dlen;
+        var ah = Math.min(0.8, dlen * 0.3);
+        addLine(hist, pos.x, pos.y, pos.x - ux * ah - uy * ah * 0.5, pos.y - uy * ah + ux * ah * 0.5, 6);
+        addLine(hist, pos.x, pos.y, pos.x - ux * ah + uy * ah * 0.5, pos.y - uy * ah - ux * ah * 0.5, 6);
+        addRec(hist, (bp.x + pos.x) / 2 + 0.5, (bp.y + pos.y) / 2 + 0.5, '이동 ' + fmtM(dist(pos, bp)) + 'm (' + no + ')', 0.7, 6, 0);
+      }
+      if (m.isNew) {
+        var sym = m.symName || 'RSB601';
+        plan.newInserts.push({ layer: sym, name: sym, x: pos.x, y: pos.y, color: 6 });
+        if (!m.noHandle) addRec('맨홀NO', pos.x, pos.y + 1.3, no, 1.0, 0, 0, { wf: 0.75, style: 'GHS' });
+      }
       if (!sv) return;
       var f = recordToForm(sv);
-      var no = getNo(m);
-      var pos = getPos(m);
-      var text = buildRecordText(no, f);
-      recs.push({ x: pos.x, y: pos.y, text: text, layer: s.layerName, height: s.textHeight, color: s.textColor, rot: 0, wf: 1 });
+      f._hydrated = false;
+      hydrateFormDepths(m, f);
+      var entries = getSheetEntries(m, f);
+      addRec(s.layerName, pos.x, pos.y, buildRecordText(no, f, entries), s.textHeight, s.textColor, 0);
       if (s.depthText && f.mode === 'done') {
-        var outV = String(f.out).trim(), inV = String(f.in1).trim();
-        if (outV && isFinite(parseFloat(outV))) {
-          recs.push({ x: pos.x, y: pos.y + off, text: '(' + outV + ')', layer: 'HT_시점깊이값', height: s.depthHeight, color: 50, rot: 0, wf: 0.75 });
-        }
-        if (inV && isFinite(parseFloat(inV))) {
-          recs.push({ x: pos.x, y: pos.y - off, text: '(' + inV + ')', layer: 'HT_종점깊이값', height: s.depthHeight, color: 130, rot: 0, wf: 0.75 });
-        }
+        entries.forEach(function (en) {
+          var v = String(en.depth == null ? '' : en.depth).trim();
+          if (!v || !isFinite(parseFloat(v))) return;
+          var layer = en.role === 'in' ? 'HT_종점깊이값' : 'HT_시점깊이값';
+          var col = en.role === 'in' ? 130 : 50;
+          if (en.kind === 'pipe') {
+            var pipe = en.pipe;
+            var dd = Math.min(off, Math.max(0.3, pipe.len * 0.6));
+            var pt = pointAlongPipe(pipe, en.end, dd);
+            var ang = pipeSegmentAngleDeg(pipe, en.end);
+            recs.push({ layer: layer, x: pt.x, y: pt.y, ax: pt.x, ay: pt.y, ha: 1, va: 2, rot: ang, text: '(' + v + ')', height: s.depthHeight, color: col, wf: 0.75 });
+          } else {
+            var yy = pos.y + (en.role === 'out' ? off : -off);
+            recs.push({ layer: layer, x: pos.x, y: yy, text: '(' + v + ')', height: s.depthHeight, color: col, rot: 0, wf: 0.75 });
+          }
+        });
       }
     });
-    return recs;
+
+    /* ---- deleted manholes (_HT_삭제표시) ---- */
+    Object.keys(state.deletedManholes).forEach(function (id) {
+      var dm = state.deletedManholes[id];
+      var m = findManhole(id);
+      if (!m) return;
+      var pos = dm.pos || getPos(m);
+      var no = dm.no || getNo(m);
+      addX(del, pos.x, pos.y, 0.9, 1);
+      addRec(del, pos.x + 1.0, pos.y + 1.0, '맨홀삭제(' + (dm.reason || '') + ') ' + no, 0.8, 1, 0);
+    });
+
+    /* ---- pipes ---- */
+    state.pipes.forEach(function (pipe) {
+      if (pipe.removed) {
+        if (pipe.handle) plan.patches.push({ handle: pipe.handle, layer: del, color: 1 });
+        if (pipe.pts && pipe.pts.length >= 2) {
+          var n0 = pipe.pts.length;
+          plan.newPolylines.push({ layer: del, pts: pipe.pts, color: 1, constWidth: pipe.constWidth || 0, closed: false });
+          var mid0 = pipeMidInfo(pipe.pts);
+          addX(del, pipe.pts[0].x, pipe.pts[0].y, 0.6, 1);
+          addX(del, pipe.pts[n0 - 1].x, pipe.pts[n0 - 1].y, 0.6, 1);
+          addX(del, mid0.x, mid0.y, 0.6, 1);
+          addRec(del, mid0.x, mid0.y + 0.75, '병합제거 ' + (pipe.number || pipe.id), 0.75, 1, 0);
+        }
+        if (pipe.numRef && pipe.numRef.handle) plan.patches.push({ handle: pipe.numRef.handle, layer: del, color: 1 });
+        if (pipe.specRef && pipe.specRef.handle) plan.patches.push({ handle: pipe.specRef.handle, layer: del, color: 1 });
+        return;
+      }
+      if (pipe.deleted) {
+        var reason = pipe.deleted.reason || '폐관';
+        if (pipe.pts && pipe.pts.length >= 2) {
+          var n = pipe.pts.length, a = pipe.pts[0], b = pipe.pts[n - 1];
+          var m1 = pipeMidInfo(pipe.pts);
+          plan.newPolylines.push({ layer: del, pts: pipe.pts, color: 1, constWidth: pipe.constWidth || 0, closed: false });
+          addX(del, a.x, a.y, 0.7, 1); addX(del, b.x, b.y, 0.7, 1); addX(del, m1.x, m1.y, 0.7, 1);
+          addRec(del, m1.x, m1.y + 0.85, '삭제(' + reason + ') ' + (pipe.number || pipe.id), 0.8, 1, 0);
+        }
+        return;
+      }
+      if (pipe.handle) {
+        var geomChanged = pipe.origPts && !ptsEqual(pipe.pts, pipe.origPts);
+        if (geomChanged) plan.patches.push({ handle: pipe.handle, vertices: pipe.pts });
+        if (pipe.numRef && pipe.numRef.handle && pipe.origNumRef) addTextRefPatch(plan, pipe.numRef, pipe.origNumRef, pipe.number, 0);
+        if (pipe.specRef && pipe.specRef.handle && pipe.origSpecRef) {
+          var newSpec = buildPipeSpecText(pipe);
+          var specChanged = newSpec !== (pipe.origSpecRaw || pipe.origSpecRef.rawText);
+          addTextRefPatch(plan, pipe.specRef, pipe.origSpecRef, newSpec, specChanged ? 1 : 0);
+        }
+      } else {
+        plan.newPolylines.push({ layer: pipe.layer, pts: pipe.pts, color: pipe.color, constWidth: pipe.constWidth, closed: pipe.closed });
+        if (pipe.numRef) recs.push(textRefToRecord(pipe.numRef, pipe.numRef.text, 0));
+        if (pipe.specRef) recs.push(textRefToRecord(pipe.specRef, buildPipeSpecText(pipe), 1));
+      }
+    });
+
+    /* ---- change history labels (split / new pipe / reverse / delete / merge / manhole delete) ---- */
+    state.changeLog.forEach(function (lg) {
+      if (lg.hx == null || lg.hy == null || !lg.text) return;
+      addRec(hist, lg.hx, lg.hy, lg.text, 0.7, 6, 0);
+    });
+
+    return { records: recs, plan: plan };
   }
+  function buildExportRecords() { return buildExportPlan().records; }
   function exportDXF() {
     if (!state.model) return;
-    var recs = buildExportRecords();
-    if (!recs.length) { toast('저장된 조사 기록이 없습니다. 맨홀을 탭해 조사 내용을 저장해 주세요.', 'warn'); return; }
+    var built = buildExportPlan();
+    var plan = built.plan;
+    var hasAnything = built.records.length || plan.patches.length || plan.newLines.length || plan.newPolylines.length || plan.newInserts.length;
+    if (!hasAnything) { toast('저장된 조사 기록이 없습니다. 맨홀을 탭해 조사 내용을 저장해 주세요.', 'warn'); return; }
     try {
-      var res = DXFIO.buildDXFExport(state.bytes, state.model, recs, { layerColor: state.settings.textColor, textStyle: state.settings.textStyle === 'auto' ? null : state.settings.textStyle });
+      var res = DXFIO.buildDXFExport(state.bytes, state.model, built.records, {
+        layerColor: state.settings.textColor,
+        textStyle: state.settings.textStyle === 'auto' ? null : state.settings.textStyle,
+        plan: plan
+      });
       var blob = new Blob([res.bytes], { type: 'application/dxf' });
-      download(blob, baseName() + '_맨홀조사_' + stampNow() + '.dxf');
-      toast('DXF 저장: TEXT ' + res.textCount + '개 추가' + (res.layerCount ? ' · 레이어 ' + res.layerCount + '개 추가' : '') + ' (' + (res.bytes.length / 1048576).toFixed(1) + 'MB)', 'good', 3200);
+      download(blob, baseName() + '_수정본.dxf');
+      state.lastExport = { patched: res.patchedCount, deleted: res.deletedCount, newCounts: res.newCounts, newLayers: res.newLayers, warnings: res.warnings, bytes: res.bytes.length, textCount: res.textCount, layerCount: res.layerCount, fileName: baseName() + '_수정본.dxf' };
+      var msg = 'DXF 저장: ' + baseName() + '_수정본.dxf · TEXT ' + res.textCount + '개 추가 · 수정 ' + res.patchedCount + ' · 레이어 ' + res.layerCount + '개 (' + (res.bytes.length / 1048576).toFixed(1) + 'MB)';
+      if (res.warnings && res.warnings.length) { toast(msg + ' · 경고 ' + res.warnings.length, 'warn', 4500); console.warn('DXF export warnings', res.warnings); }
+      else toast(msg, 'good', 3600);
     } catch (e) {
       console.error(e);
       toast('DXF 저장 실패: ' + e.message, 'err', 4000);
@@ -1323,44 +2523,109 @@
     if (/[",\n\r]/.test(v)) return '"' + v.replace(/"/g, '""') + '"';
     return v;
   }
+  function pipeStatusLabel(p) {
+    if (p.removed) return '병합제거';
+    if (p.deleted) return '삭제표시';
+    if (p.kind === 'new') return '신규';
+    if (p.kind === 'split') return '분할하류';
+    if (p.splitSide === 'A') return '분할상류';
+    return '정상';
+  }
+  function findManholeNearPoint(pt) {
+    if (!pt) return null;
+    var tol = state.settings.snapTol != null ? state.settings.snapTol : 1.0;
+    var best = null, bd = tol + 0.01;
+    var ms = allManholes();
+    for (var i = 0; i < ms.length; i++) {
+      if (state.deletedManholes[ms[i].id]) continue;
+      var p = getPos(ms[i]);
+      var d = Math.hypot(p.x - pt.x, p.y - pt.y);
+      if (d <= bd) { bd = d; best = ms[i]; }
+    }
+    return best;
+  }
+  function buildPipeCsvText() {
+    var header = ['구분', '관로ID', '관로번호', '상태', '레이어', 'X1', 'Y1', 'X2', 'Y2', '정점수', '길이_m',
+      '원본_관종', '원본_관경', '원본_연장', '수정_관종', '수정_관경', '수정_연장',
+      '흐름반전', '관로분할', '삭제사유', '변경이력', '원본_제원텍스트', '수정_제원텍스트', '시점_맨홀', '종점_맨홀'];
+    var lines = [header.map(csvCell).join(',')];
+    state.pipes.forEach(function (p) {
+      var n = p.pts.length;
+      var a = p.pts[0], b = p.pts[n - 1];
+      var mA = findManholeNearPoint(a), mB = findManholeNearPoint(b);
+      var row = [
+        '관로', p.id, p.number || '', pipeStatusLabel(p), p.layer || '',
+        a.x.toFixed(3), a.y.toFixed(3), b.x.toFixed(3), b.y.toFixed(3), n,
+        p.len != null ? Number(p.len).toFixed(2) : '',
+        p.origType || '', p.origDia || '', p.origSpecL != null ? p.origSpecL : '',
+        p.type || '', p.dia || '', p.specL != null ? p.specL : '',
+        p.flowReversed ? 'Y' : '', (p.kind === 'split' || p.splitSide) ? 'Y' : '',
+        p.deleted ? (p.deleted.reason || '') : (p.removed ? '병합제거' : ''),
+        (p.changes || []).join('; '),
+        p.origSpecRaw || '', buildPipeSpecText(p),
+        mA ? getNo(mA) : '', mB ? getNo(mB) : ''
+      ];
+      lines.push(row.map(csvCell).join(','));
+    });
+    return '\uFEFF' + lines.join('\r\n') + '\r\n';
+  }
   function exportCSV() {
     if (!state.model) return;
     var header = ['맨홀번호', '상태', '신규여부', '더미번호여부', 'X', 'Y', '원본X', '원본Y', '위치변경(m)',
       '기존_상태', '기존_재질', '기존_뚜껑', '기존_내부크기', '기존_사다리', '기존_인버트', '기존_유출깊이', '기존_이상항목', '기존_원문',
       '조사_재질', '조사_뚜껑', '조사_내부크기', '조사_실측메모', '조사_사다리', '조사_인버트', '조사_추락방지', '유입1', '유입2', '유입3', '유출',
-      '이상항목', '개폐불가사유', '사진번호', '사진A파일', '사진B파일', '변경항목', '도면기록텍스트', '수정시각'];
+      '이상항목', '개폐불가사유', '사진번호', '사진A파일', '사진B파일', '변경항목', '도면기록텍스트', '수정시각',
+      'orig_X', 'orig_Y', 'new_X', 'new_Y', 'move_m', '연결관로', '관로변경', '관로분할', '맨홀삭제여부', '맨홀삭제사유'];
     var lines = [header.map(csvCell).join(',')];
     var ms = allManholes();
     ms.forEach(function (m) {
       var sv = state.saved[m.id];
       var g = m.gis;
       var f = sv ? recordToForm(sv) : formFromManhole(m);
+      f._hydrated = false;
+      hydrateFormDepths(m, f);
+      var entries = getSheetEntries(m, f);
+      var ins = entries.filter(function (e) { return e.role === 'in'; });
+      var outs = entries.filter(function (e) { return e.role === 'out'; });
       var no = getNo(m);
       var pos = getPos(m), bp = basePos(m);
       var moved = dist(pos, bp);
-      var st = getStatus(m);
+      var dm = state.deletedManholes[m.id];
+      var st = dm ? 'deleted' : getStatus(m);
       var abn = collectAbnormal(f).join(',');
       var changes = sv && g ? computeChanges(m, f) : [];
       var chgStr = changes.map(function (c) { return c.label + ': ' + c.old + ' → ' + c.new; }).join('; ');
       var ts = sv && sv.updatedAt ? new Date(sv.updatedAt).toISOString() : '';
       var hasA = !!state.photos[m.id + '|A'], hasB = !!state.photos[m.id + '|B'];
+      var connStr = entries.map(function (e) {
+        return e.badge + (e.role === 'in' ? '유입' : '유출') + (e.clock ? ' ' + e.clock : '') + ' ' +
+          (e.kind === 'pipe' ? (e.pipeNo || '') + ' [' + pipeSpecSummary(e.pipe) + ']' : '수동') + ' D:' + (e.depth || '-');
+      }).join(' | ');
+      var pchg = [];
+      entries.forEach(function (e) { if (e.kind === 'pipe' && e.pipe.changes && e.pipe.changes.length) pchg.push((e.pipeNo || e.pipeId) + ': ' + e.pipe.changes.join(',')); });
       var row = [
-        no, STATUS_LABEL[st] || st, m.isNew ? 'Y' : '', (m.dummy && !(sv && sv.no)) ? 'Y' : '',
+        no, dm ? '삭제표시' : (STATUS_LABEL[st] || st), m.isNew ? 'Y' : '', (m.dummy && !(sv && sv.no)) ? 'Y' : '',
         pos.x.toFixed(3), pos.y.toFixed(3), bp.x.toFixed(3), bp.y.toFixed(3), moved > 0.01 ? moved.toFixed(2) : '',
         g ? (STATUS_LABEL[g.status] || g.status) : '', g ? g.material : '', g ? g.lidSize : '', g ? g.innerRaw : '', g ? g.ladder : '', g ? g.invert : '',
         g ? g.depth : '', g ? (g.abnormal || []).join(',') : '', g ? g.raw : '',
         sv ? matText(f) : '', sv ? lidText(f) : '', sv ? innerText(f) : '', sv ? f.note : '', sv ? f.ladder : '', sv ? f.invert : '', sv ? f.fall : '',
-        sv ? fmtDepth(f.in1) : '', sv ? fmtDepth(f.in2) : '', sv ? fmtDepth(f.in3) : '', sv ? fmtDepth(f.out) : '',
+        fmtDepth(ins[0] ? ins[0].depth : ''), fmtDepth(ins[1] ? ins[1].depth : ''), fmtDepth(ins[2] ? ins[2].depth : ''), fmtDepth(outs[0] ? outs[0].depth : ''),
         sv ? abn : '', sv ? f.blockReason : '', no,
         hasA ? sanitizeFileName(no) + '-A.jpg' : '', hasB ? sanitizeFileName(no) + '-B.jpg' : '',
-        chgStr, sv ? buildRecordText(no, f) : (g ? g.raw : ''), ts
+        chgStr, sv ? buildRecordText(no, f, entries) : (g ? g.raw : ''), ts,
+        bp.x.toFixed(3), bp.y.toFixed(3), pos.x.toFixed(3), pos.y.toFixed(3), moved > 0.01 ? moved.toFixed(2) : '',
+        connStr, pchg.join('; '), m.splitFromPipeId ? 'Y' : '', dm ? 'Y' : '', dm ? (dm.reason || '') : ''
       ];
       lines.push(row.map(csvCell).join(','));
     });
     var csv = '\uFEFF' + lines.join('\r\n') + '\r\n';
     var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     download(blob, baseName() + '_맨홀조사_' + stampNow() + '.csv');
-    toast('CSV 저장됨 (' + ms.length + '행)', 'good');
+    var pipeCsv = buildPipeCsvText();
+    setTimeout(function () {
+      download(new Blob([pipeCsv], { type: 'text/csv;charset=utf-8' }), baseName() + '_관로변경_' + stampNow() + '.csv');
+    }, 300);
+    toast('CSV 저장됨 (맨홀 ' + ms.length + '행 · 관로 ' + state.pipes.length + '행, 2개 파일)', 'good', 3200);
   }
 
   /* ============ Settings ============ */
@@ -1376,6 +2641,14 @@
     $('setOffY').value = s.offY;
     $('setTextScale').value = s.textScale;
     $('setStatusOverlay').checked = !!s.statusOverlay;
+    $('setPipeLayer').value = s.pipeLayer || '';
+    $('setPipeNoLayer').value = s.pipeNoLayer || '';
+    $('setPipeSpecLayer').value = s.pipeSpecLayer || '';
+    $('setArrowLayers').value = s.arrowLayers || '';
+    $('setArrowBlocks').value = s.arrowBlocks || '';
+    $('setSnapTol').value = s.snapTol != null ? s.snapTol : 1.0;
+    $('setSplitSnap').value = s.splitSnap != null ? s.splitSnap : 2.0;
+    $('setPipeNote').textContent = state.pipeNet ? ('자동 감지 — 관로: ' + (state.pipeNet.pipeLayer || '없음') + ' · 번호: ' + (state.pipeNet.noLayer || '없음') + ' · 제원: ' + (state.pipeNet.specLayer || '없음') + ' · 관로 ' + state.pipes.length + '개 (번호 ' + state.pipeNet.stats.numMatched + ' / 제원 ' + state.pipeNet.stats.specMatched + ' 매칭)') : '';
     // text style options
     var sel = $('setTextStyle');
     var opts = '<option value="auto">자동 (GHS 우선)</option>';
@@ -1402,8 +2675,22 @@
     s.textScale = parseFloat($('setTextScale').value) || 1.0;
     s.statusOverlay = $('setStatusOverlay').checked;
     $('chkStatusOverlay').checked = s.statusOverlay;
+    var oldPipeCfg = [s.pipeLayer, s.pipeNoLayer, s.pipeSpecLayer, s.arrowLayers, s.arrowBlocks].join('|');
+    s.pipeLayer = ($('setPipeLayer').value || '').trim();
+    s.pipeNoLayer = ($('setPipeNoLayer').value || '').trim();
+    s.pipeSpecLayer = ($('setPipeSpecLayer').value || '').trim();
+    s.arrowLayers = ($('setArrowLayers').value || '').trim();
+    s.arrowBlocks = ($('setArrowBlocks').value || '').trim();
+    s.snapTol = Math.max(0.1, parseFloat($('setSnapTol').value) || 1.0);
+    s.splitSnap = Math.max(0.5, parseFloat($('setSplitSnap').value) || 2.0);
+    var newPipeCfg = [s.pipeLayer, s.pipeNoLayer, s.pipeSpecLayer, s.arrowLayers, s.arrowBlocks].join('|');
     $('settingsModal').classList.add('hidden');
     if (oldCrs !== s.crs || oldOx !== s.offX || oldOy !== s.offY) updateGpsFix();
+    if (oldPipeCfg !== newPipeCfg && state.model) {
+      buildPipeState(state.model);
+      state.deletedManholes = {}; state.changeLog = [];
+      toast('관로 설정이 바뀌어 관로 상태를 다시 읽었습니다', '', 3000);
+    }
     if (state.sheet) refreshSheet();
     dirty = true; scheduleDraw(); saveSessionSoon(true);
     toast('설정 저장됨', 'good');
@@ -1411,6 +2698,8 @@
   function resetCurrentData() {
     showConfirm('이 도면의 조사자료 초기화', '저장한 조사 기록·신규 맨홀·사진을 모두 삭제합니다.\n(원본 DXF 파일은 그대로입니다)', async function () {
       state.saved = {}; state.newManholes = {}; state.lastSaved = null; state.nextNewNum = 1;
+      state.deletedManholes = {}; state.changeLog = []; state.nextNewPipeNum = 1; state.manualSeq = 1;
+      if (state.model) buildPipeState(state.model);
       var keys = Object.keys(state.photos);
       for (var i = 0; i < keys.length; i++) { await IDB.del('photos', keys[i]); if (state.photoUrls[keys[i]]) URL.revokeObjectURL(state.photoUrls[keys[i]]); }
       state.photos = {}; state.photoUrls = {};
@@ -1516,7 +2805,9 @@
       hash: state.hash, fileName: state.fileName, saved: state.saved, newManholes: state.newManholes,
       settings: state.settings, layerVis: state.layerVis, lastSaved: state.lastSaved,
       view: { cx: view.cx + R.ox, cy: view.cy + R.oy, scale: view.scale, rotateMode: state.rotateMode },
-      nextNewNum: state.nextNewNum, savedAt: Date.now()
+      nextNewNum: state.nextNewNum, deletedManholes: state.deletedManholes, changeLog: state.changeLog,
+      manualSeq: state.manualSeq, nextNewPipeNum: state.nextNewPipeNum, pipesDelta: serializePipesDelta(),
+      savedAt: Date.now()
     };
   }
   function saveSessionSoon(now) {
@@ -1530,9 +2821,17 @@
     state.saved = sess.saved || {};
     state.newManholes = sess.newManholes || {};
     state.settings = Object.assign(defaultSettings(), sess.settings || {});
+    if (state.settings.pipeLayer || state.settings.pipeNoLayer || state.settings.pipeSpecLayer || state.settings.arrowLayers || state.settings.arrowBlocks) {
+      buildPipeState(state.model);
+    }
     state.layerVis = Object.assign(defaultLayerVis(state.model), sess.layerVis || {});
     state.lastSaved = sess.lastSaved || null;
     state.nextNewNum = sess.nextNewNum || 1;
+    state.deletedManholes = sess.deletedManholes || {};
+    state.changeLog = sess.changeLog || [];
+    state.manualSeq = sess.manualSeq || 1;
+    state.nextNewPipeNum = sess.nextNewPipeNum || 1;
+    if (sess.pipesDelta && sess.pipesDelta.length) applyPipesDelta(sess.pipesDelta);
     if (sess.view) {
       view.scale = sess.view.scale || view.scale;
       view.cx = (sess.view.cx != null ? sess.view.cx : (R.ox + view.cx)) - R.ox;
@@ -1575,8 +2874,11 @@
       var base = DXFIO.buildManholeBase(model);
       state.manholes = base.manholes.map(function (m, i) { m.id = 'm' + i; return m; });
       state.saved = {}; state.newManholes = {}; state.photos = {}; state.photoUrls = {}; state.lastSaved = null; state.nextNewNum = 1;
+      state.deletedManholes = {}; state.changeLog = []; state.manualSeq = 1; state.nextNewPipeNum = 1;
+      state.focusPipeId = null; state.newPipeA = null; state.np = null; state.delMh = null; state.lastExport = null;
       state.settings = defaultSettings(); state.layerVis = defaultLayerVis(model);
       state.activeId = null; state.sheet = null; state.mode = 'idle'; setMode('idle');
+      var pipeNet = buildPipeState(model);
       // CRS suggestion
       var sug = GEO.suggestCRS(model.bbox.minx, model.bbox.maxx, model.bbox.miny, model.bbox.maxy);
       state.settings.crs = sug.code; state.crsNote = '도면 범위에서 자동 추정: ' + sug.note + ' — GPS 위치가 도면과 안 맞으면 좌표계·보정값을 바꿔 보세요.';
@@ -1601,7 +2903,9 @@
       var st = updateProgress();
       var msg = name + ' 로드 완료 · ' + model.entityCount.toLocaleString() + '객체 / ' + model.layers.length + '레이어 · ' + Math.round(model.parseMs) + 'ms';
       if (state.model.encoding === 'cp949') msg += ' [CP949]';
+      if (pipeNet && pipeNet.pipeLayer) msg += ' · 관로 ' + pipeNet.pipes.length + '개';
       toast(msg, 'good', 3500);
+      if (pipeNet && !pipeNet.pipeLayer) toast('관로 레이어를 자동 감지하지 못했습니다 — 설정에서 관로 레이어를 지정하세요', 'warn', 4200);
       if (restored) toast('이전 작업 자동 복원됨 (맨홀 ' + Object.keys(state.saved).length + '건 저장)', 'good', 3000);
       var dummyCount = state.manholes.filter(function (m) { return m.dummy && !(state.saved[m.id] && state.saved[m.id].no); }).length;
       if (dummyCount) toast('⚠ 더미 번호(2147483647) ' + dummyCount + '건 감지 — 진한 회색 링으로 표시, 탭해서 번호 확인', 'warn', 4200);
@@ -1610,7 +2914,9 @@
         encoding: model.encoding, parseMs: model.parseMs, entities: model.entityCount, layers: model.layers.length,
         prims: model.prims.length, texts: model.texts.length, inserts: model.inserts.length,
         manholes: state.manholes.length, htMatched: base.htMatched, htCount: base.htCount,
-        statuses: st, restored: restored, bbox: model.bbox
+        statuses: st, restored: restored, bbox: model.bbox,
+        pipes: pipeNet ? pipeNet.pipes.length : 0, pipeLayers: pipeNet ? [pipeNet.pipeLayer, pipeNet.noLayer, pipeNet.specLayer] : [],
+        pipeStats: pipeNet ? pipeNet.stats : null
       };
     } catch (e) {
       console.error(e);
@@ -1665,8 +2971,13 @@
     $('btnExportCsv').addEventListener('click', exportCSV);
     $('btnPhotos').addEventListener('click', openPhotosSheet);
     $('btnZipPhotos').addEventListener('click', downloadPhotosZip);
-    $('confirmYes').addEventListener('click', function () { $('confirmDialog').classList.add('hidden'); if (confirmCb) { var cb = confirmCb; confirmCb = null; cb(); } });
-    $('confirmNo').addEventListener('click', function () { $('confirmDialog').classList.add('hidden'); confirmCb = null; $('confirmNo').textContent = '취소'; });
+    $('confirmYes').addEventListener('click', function () { $('confirmDialog').classList.add('hidden'); var cb = confirmCb; confirmCb = null; confirmNoCb = null; if (cb) cb(); });
+    $('confirmNo').addEventListener('click', function () { $('confirmDialog').classList.add('hidden'); var cb = confirmNoCb; confirmCb = null; confirmNoCb = null; $('confirmNo').textContent = '취소'; if (cb) cb(); });
+    // v2 modals
+    $('btnCreateNewPipe').addEventListener('click', createNewPipeFromModal);
+    $('npTypeCustom').addEventListener('input', function () { if (state.np) state.np.type = this.value.trim(); });
+    $('npDiaCustom').addEventListener('input', function () { if (state.np) state.np.dia = this.value.trim(); });
+    qsa('[data-close="newPipeModal"]').forEach(function (b) { b.addEventListener('click', function () { state.np = null; reopenSheetAfterPipeMode(); }); });
     // overlay close buttons & backdrop
     qsa('[data-close]').forEach(function (b) { b.addEventListener('click', function () { $(b.getAttribute('data-close')).classList.add('hidden'); }); });
     qsa('.overlay').forEach(function (ov) {
@@ -1700,11 +3011,21 @@
     window.__pm = {
       state: state, view: view, R: R,
       openManholeSheet: openManholeSheet, refreshSheet: refreshSheet, saveSheet: saveSheet,
-      exportDXF: exportDXF, exportCSV: exportCSV, buildExportRecords: buildExportRecords,
+      exportDXF: exportDXF, exportCSV: exportCSV, buildExportRecords: buildExportRecords, buildExportPlan: buildExportPlan,
       loadDXF: loadDXF, fitManholes: fitManholes, fitAll: fitAll, draw: draw, scheduleDraw: scheduleDraw,
       w2s: w2s, s2w: s2w, setMode: setMode, handleTap: handleTap, openStatsSheet: openStatsSheet,
       updateProgress: updateProgress, buildRecordText: buildRecordText, getPos: getPos, getNo: getNo, getStatus: getStatus,
-      allManholes: allManholes, downloadPhotosZip: downloadPhotosZip, zoomBy: zoomBy
+      allManholes: allManholes, downloadPhotosZip: downloadPhotosZip, zoomBy: zoomBy,
+      // v2
+      getPipeById: getPipeById, getPipeConnections: getPipeConnections, getSheetEntries: getSheetEntries,
+      hydrateFormDepths: hydrateFormDepths, buildPipeSpecText: buildPipeSpecText, applyPipeSpec: applyPipeSpec,
+      reversePipeFlow: reversePipeFlow, markPipeDeleted: markPipeDeleted, findNearestPipeSnap: findNearestPipeSnap,
+      splitPipeAt: splitPipeAt, applyManholeMove: applyManholeMove, getManholeDeletePlan: getManholeDeletePlan,
+      deleteManhole: deleteManhole, createNewPipe: createNewPipe, renderPipeCards: renderPipeCards,
+      toggleFocusPipe: toggleFocusPipe, openNewPipeModal: openNewPipeModal, createNewPipeFromModal: createNewPipeFromModal,
+      openDeleteManholeModal: openDeleteManholeModal, confirmDeleteManhole: confirmDeleteManhole,
+      startNewPipeMode: startNewPipeMode, pipeMidInfo: pipeMidInfo, pointAlongPipe: pointAlongPipe,
+      serializePipesDelta: serializePipesDelta, applyPipesDelta: applyPipesDelta, buildPipeState: buildPipeState
     };
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

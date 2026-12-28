@@ -452,3 +452,58 @@ input.changed { border-color: #EF4444 !important; background: #FEF2F2 !important
 .toast.good { background: #0B7A56; }
 .toast.warn { background: #8A5A00; }
 .toast.err { background: #B91C1C; }
+
+/* ===== v2: connected pipes (동적 유입/유출 카드) ===== */
+.pipeHeadBtns { display: flex; gap: 5px; }
+.miniBtn.goldBtn { border-color: var(--gold); background: var(--gold-soft); color: var(--gold-dark); }
+.pipeCards { display: flex; flex-direction: column; gap: 7px; margin-bottom: 4px; }
+.pipeCard { border: 1.5px solid var(--line); border-radius: 13px; padding: 8px 9px; background: #fff; position: relative; }
+.pipeCard.in { border-color: #BFDBFE; background: #F5F9FF; }
+.pipeCard.out { border-color: #FECACA; background: #FFF7F7; }
+.pipeCard.focused { box-shadow: 0 0 0 3px rgba(250, 204, 21, .75); border-color: #D97706; }
+.pipeCard.deleted { opacity: .62; background: #F3F4F6; border-style: dashed; }
+.pipeCard.removed { text-decoration: line-through; }
+.pipeTop { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.pBadge { width: 27px; height: 27px; border-radius: 50%; color: #fff; font-size: 14px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex: none; box-shadow: 0 2px 5px rgba(0,0,0,.15); }
+.pBadge.in { background: #2563EB; }
+.pBadge.out { background: #DC2626; }
+.pRole { font-size: 13.5px; font-weight: 800; }
+.pipeCard.in .pRole { color: #1D4ED8; }
+.pipeCard.out .pRole { color: #B91C1C; }
+.pNo { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; font-weight: 700; color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pFlip { height: 32px; padding: 0 8px; border-radius: 9px; border: 1.5px solid var(--purple-line); background: #fff; color: var(--purple); font-size: 11.5px; font-weight: 800; white-space: nowrap; flex: none; }
+.pipeMid { display: flex; align-items: center; gap: 6px; margin-top: 5px; flex-wrap: wrap; }
+.pSpec { font-size: 12.5px; font-weight: 800; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 3px 7px; }
+.pSpec.modified { color: #B91C1C; border-color: #FCA5A5; background: #FEF2F2; }
+.pFlag { font-size: 10.5px; font-weight: 800; color: #B45309; background: #FEF3C7; border-radius: 6px; padding: 2px 6px; }
+.pFlag.red { color: #B91C1C; background: #FEE2E2; }
+.pipeCtrl { display: flex; align-items: flex-end; gap: 6px; margin-top: 6px; }
+.pDepthLbl { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; font-weight: 800; color: var(--muted); }
+.pDepth { width: 100%; height: 46px; border-radius: 10px; border: 1.5px solid var(--line); padding: 0 8px; font-size: 18px; font-weight: 800; text-align: center; color: var(--ink); background: #fff; font-variant-numeric: tabular-nums; }
+.pDepth:focus { outline: 2.5px solid var(--gold); border-color: var(--purple); }
+.pipeCard.in .pDepth { border-color: #BFDBFE; }
+.pipeCard.out .pDepth { border-color: #FECACA; }
+.pipeBtnCol { display: flex; flex-direction: column; gap: 4px; }
+.pBtn { height: 32px; padding: 0 8px; border-radius: 9px; border: 1.5px solid var(--line); background: #fff; color: var(--purple); font-size: 11.5px; font-weight: 800; white-space: nowrap; }
+.pBtn.warn { color: #92400E; border-color: #FCD34D; background: #FFFBEB; }
+.pBtn.red { color: #B91C1C; border-color: #FCA5A5; background: #FEF2F2; }
+.pipeRowBtns { display: flex; gap: 5px; margin-top: 5px; flex-wrap: wrap; }
+.pipeEditor { margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--line); display: flex; flex-direction: column; gap: 6px; }
+.pipeEditor .peLabel { font-size: 11.5px; font-weight: 800; color: var(--muted); }
+.pipeEditor .chipRow .chip { min-height: 38px; font-size: 12.5px; padding: 2px 6px; min-width: 0; flex: 1 1 auto; }
+.pipeEditor input[type=text] { height: 40px; border-radius: 9px; border: 1.5px solid var(--line); padding: 0 8px; font-size: 15px; width: 100%; }
+.pipeEditor .peActions { display: flex; gap: 5px; flex-wrap: wrap; }
+.pDelRow { margin-top: 6px; padding: 7px; border-radius: 10px; background: #FEF2F2; border: 1px solid #FCA5A5; display: flex; flex-direction: column; gap: 5px; }
+.pDelRow .chipRow .chip { min-height: 36px; font-size: 12.5px; padding: 2px 8px; flex: 1 1 auto; }
+.manualCard { border-style: dashed; background: #FAFAFB; }
+.manualCard .pSpec { background: transparent; border-style: dashed; color: var(--muted); }
+.emptyPipes { font-size: 12.5px; color: var(--muted); padding: 6px 2px; }
+.btnPrimary.danger { background: #B91C1C; box-shadow: 0 3px 10px rgba(185,28,28,.25); }
+.segRow.two { grid-template-columns: 1fr 1fr; }
+.modalBody input[type=text] { width: 100%; height: 46px; border-radius: 10px; border: 1.5px solid var(--line); padding: 0 10px; font-size: 16px; }
+#newPipeModal .chipRow .chip { min-height: 42px; font-size: 13px; flex: 1 1 auto; min-width: 64px; }
+#delMhReasonChips .chip { min-height: 46px; flex: 1 1 auto; }
+/* v2: sheet peek (지도와 관로를 함께 보기) */
+.sheet.tall.peek { height: 46dvh; max-height: 46dvh; }
+.sheetHandle { cursor: pointer; }
+#manholeSheet.peek { background: rgba(20,14,32,.16); }
