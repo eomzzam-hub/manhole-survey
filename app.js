@@ -194,6 +194,11 @@
   })();
 
   /* ============ state ============ */
+  function sanitizeTextScale(v) {
+    var n = typeof v === 'number' ? v : parseFloat(v);
+    if (!isFinite(n) || n < 0.5 || n > 2.5) return 1.0;
+    return Math.round(n * 100) / 100;
+  }
   function defaultSettings() {
     return {
       layerName: '_HT_맨홀조사', textHeight: 0.7, textColor: 84, textStyle: 'auto', depthText: true, depthHeight: 1.0,
@@ -486,7 +491,7 @@
 
     // ---- text ----
     var minPx = 3.0, maxTexts = 3000, drawn = 0;
-    var textScale = state.settings.textScale || 1;
+    var textScale = sanitizeTextScale(state.settings.textScale);
     var tminx = Math.floor((minx - ox - 30) / cs) - 1, tmaxx = Math.floor((maxx - ox + 30) / cs) + 1;
     var tminy = Math.floor((miny - oy - 30) / cs) - 1, tmaxy = Math.floor((maxy - oy + 30) / cs) + 1;
     var texts = state.model.texts;
@@ -499,8 +504,10 @@
         for (var k = 0; k < arr.length && drawn < maxTexts; k++) {
           var t = texts[arr[k]];
           if (!vis[t.l]) continue;
-          var px = t.h * scale * textScale;
-          if (px < minPx || px > 600) continue;
+          var th = Number(t.h);
+          if (!isFinite(th) || th <= 0) continue;
+          var px = th * scale * textScale;
+          if (!isFinite(px) || px < minPx || px > 600) continue;
           var p = w2s(t.ax !== undefined && (t.ha || t.va) ? t.ax : t.x, t.ay !== undefined && (t.ha || t.va) ? t.ay : t.y);
           var margin = px * t.text.length;
           if (p[0] < -margin || p[0] > W + margin || p[1] < -px * 2 || p[1] > H + px * 2) continue;
@@ -2639,7 +2646,7 @@
     $('setCrs').value = s.crs;
     $('setOffX').value = s.offX;
     $('setOffY').value = s.offY;
-    $('setTextScale').value = s.textScale;
+    $('setTextScale').value = sanitizeTextScale(s.textScale);
     $('setStatusOverlay').checked = !!s.statusOverlay;
     $('setPipeLayer').value = s.pipeLayer || '';
     $('setPipeNoLayer').value = s.pipeNoLayer || '';
@@ -2672,7 +2679,7 @@
     s.crs = $('setCrs').value;
     s.offX = parseFloat($('setOffX').value) || 0;
     s.offY = parseFloat($('setOffY').value) || 0;
-    s.textScale = parseFloat($('setTextScale').value) || 1.0;
+    s.textScale = sanitizeTextScale(parseFloat($('setTextScale').value));
     s.statusOverlay = $('setStatusOverlay').checked;
     $('chkStatusOverlay').checked = s.statusOverlay;
     var oldPipeCfg = [s.pipeLayer, s.pipeNoLayer, s.pipeSpecLayer, s.arrowLayers, s.arrowBlocks].join('|');
@@ -2821,6 +2828,7 @@
     state.saved = sess.saved || {};
     state.newManholes = sess.newManholes || {};
     state.settings = Object.assign(defaultSettings(), sess.settings || {});
+    state.settings.textScale = sanitizeTextScale(state.settings.textScale); // v2.1: auto-repair corrupted saved value
     if (state.settings.pipeLayer || state.settings.pipeNoLayer || state.settings.pipeSpecLayer || state.settings.arrowLayers || state.settings.arrowBlocks) {
       buildPipeState(state.model);
     }
@@ -2869,6 +2877,12 @@
       var bytes = new Uint8Array(arrayBuffer);
       var hash = hashBytes(bytes);
       var model = DXFIO.parse(bytes);
+      // v2.1 self-heal: text height must be a finite positive number (older cached parser could leave a DXF handle string in h)
+      var badTextH = 0;
+      for (var tdi = 0; tdi < model.texts.length; tdi++) {
+        var tdt = model.texts[tdi];
+        if (typeof tdt.h !== 'number' || !isFinite(tdt.h) || tdt.h <= 0) { tdt.h = 1.0; badTextH++; }
+      }
       state.bytes = bytes; state.model = model; state.fileName = name; state.hash = hash;
       buildRenderIndex(model);
       var base = DXFIO.buildManholeBase(model);
@@ -2912,7 +2926,7 @@
       // diagnostics for verification
       state.diag = {
         encoding: model.encoding, parseMs: model.parseMs, entities: model.entityCount, layers: model.layers.length,
-        prims: model.prims.length, texts: model.texts.length, inserts: model.inserts.length,
+        prims: model.prims.length, texts: model.texts.length, inserts: model.inserts.length, badTextH: badTextH,
         manholes: state.manholes.length, htMatched: base.htMatched, htCount: base.htCount,
         statuses: st, restored: restored, bbox: model.bbox,
         pipes: pipeNet ? pipeNet.pipes.length : 0, pipeLayers: pipeNet ? [pipeNet.pipeLayer, pipeNet.noLayer, pipeNet.specLayer] : [],

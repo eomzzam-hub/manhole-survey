@@ -590,7 +590,7 @@
             else if (e.t === 'POINT') prims.push(mkPoint(li, e.color, e.x, e.y));
             else if (e.t === 'TEXT') {
               var mt = mkText(li, e.color, e.x, e.y, e.h, e.text, e.rot, e.wf, e.ha, e.va, e.ax, e.ay, e.style);
-              mt.h = entHandle;
+              mt.handle = entHandle; // v2.1: handle must NOT overwrite text height (h) — handles like "1839E0" parse as JS numbers (scientific notation) → giant fonts
               texts.push(mt);
               rawEntities.push({ t: 'TEXT', h: entHandle, layer: layerName, color: e.color, x: e.x, y: e.y, height: e.h, rawText: e.rawText != null ? e.rawText : e.text, text: e.text, rot: e.rot, wf: e.wf, ha: e.ha, va: e.va, ax: e.ax, ay: e.ay, style: e.style });
             }
@@ -692,7 +692,7 @@
     var T = model.texts;
     for (var i = 0; i < T.length; i++) {
       var t = T[i];
-      if (t.l === noIdx) nos.push({ text: t.text.trim(), x: t.ax !== undefined && (t.ha || t.va) ? t.ax : t.x, y: t.ay !== undefined && (t.ha || t.va) ? t.ay : t.y, ti: i, h: t.h || '' });
+      if (t.l === noIdx) nos.push({ text: t.text.trim(), x: t.ax !== undefined && (t.ha || t.va) ? t.ax : t.x, y: t.ay !== undefined && (t.ha || t.va) ? t.ay : t.y, ti: i, handle: t.handle || '' });
       else if (t.l === htIdx) hts.push(t);
     }
     var I = model.inserts;
@@ -713,7 +713,7 @@
         idx: k, no: ne.text, dummy: ne.text === DUMMY_NO || ne.text === '' || ne.text === '-',
         x: symX !== null ? symX : ne.x, y: symY !== null ? symY : ne.y,
         noX: ne.x, noY: ne.y, symName: symName, gis: null,
-        symHandle: (best && best.h) ? best.h : '', noHandle: ne.h || ''
+        symHandle: (best && best.h) ? best.h : '', noHandle: ne.handle || ''
       });
     }
     // match HT records
