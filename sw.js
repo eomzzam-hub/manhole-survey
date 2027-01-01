@@ -1,9 +1,9 @@
-/* sw.js — PipeOne Manhole v2.2 service worker: app-shell cache-first for 100% offline use. */
-var CACHE_NAME = 'pipeone-manhole-v2.2-2026.12.28';
+/* sw.js — PipeOne Manhole v2.3 service worker: app-shell cache-first for 100% offline use. */
+var CACHE_NAME = 'pipeone-manhole-v2.3-2027.01.01';
 var APP_SHELL = [
   './',
   './index.html',
-  './styles.css',
+  './styles.css?v=2.3',
   './geo.js',
   './zip.js',
   './dxf-io.js',
@@ -12,7 +12,8 @@ var APP_SHELL = [
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './icons/icon-maskable-512.png'
+  './icons/icon-maskable-512.png',
+  './icons/pipeone_wordmark_M.png'
 ];
 
 self.addEventListener('install', function (event) {
